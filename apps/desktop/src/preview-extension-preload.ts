@@ -1,18 +1,5 @@
-// @effect-diagnostics globalTimers:off globalConsole:off globalDate:off globalRandom:off -- This preload, and the function it injects, run inside extension service workers and pages, outside any Effect runtime.
-/**
- * Preload for Chrome extension contexts in preview browser sessions: each
- * extension's service worker and its pages (action popups, options pages).
- *
- * Electron implements only part of the extensions API. Extensions such as
- * 1Password call namespaces Electron lacks (`windows`, `contextMenus`,
- * `webNavigation`, ...) during start-up and stop working when one is missing.
- * This installs them in the extension's own world before its code runs. Calls
- * go to the main process (src/preview/extensions/ExtensionHost.ts), and events
- * come back on {@link EVENT_CHANNEL}.
- *
- * Registered for every frame and service worker in the session, so it returns
- * at once for web pages and websites' own service workers.
- */
+// oxlint-disable effecttsgo/global-timers, effecttsgo/global-console, effecttsgo/global-date, effecttsgo/global-random -- This preload, and the function it injects, run inside extension service workers and pages, outside any Effect runtime.
+/** Install missing Electron APIs in extension pages and workers before their code runs. */
 import { contextBridge, ipcRenderer } from "electron";
 
 import {

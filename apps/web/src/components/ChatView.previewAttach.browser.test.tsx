@@ -36,6 +36,10 @@ const desktop = vi.hoisted(() => {
     captureScreenshot: vi.fn(),
     readArtifact: vi.fn<(id: string, maxBytes: number) => Promise<Uint8Array>>(),
     revealArtifact: vi.fn(async () => undefined),
+    extensions: {
+      list: async () => [],
+      onChange: () => () => undefined,
+    },
     recording: stub(),
   };
   const bridge = new Proxy(preview, {

@@ -24927,63 +24927,23 @@
   "211983b96f0be1c0": "Send this prompt once in this thread at the time you choose.",
   "fc9666353e259340": "Send this prompt once in a new thread at the time you choose.",
   "e2b441ad9528436d": "Open a saved thread to stash a prompt there",
-  "d465ea08853c0762": [
-    "Choose Codex threads for ",
-    [
-      "project"
-    ]
-  ],
+  "d465ea08853c0762": ["Choose Codex threads for ", ["project"]],
   "78c2a48ae33b0919": "Could not load Codex threads.",
   "48be1a91b97c1c84": "Loading Codex threads…",
   "c200725c2f0abb7c": "Use default project import",
   "7d5e182467672d61": "Extensions",
-  "fe3d32735526a095": [
-    "Could not open ",
-    [
-      "name"
-    ]
-  ],
-  "c22c6a20316ceaa5": [
-    "Could not enable ",
-    [
-      "name"
-    ]
-  ],
-  "adc0e52c71e765bd": [
-    "Could not disable ",
-    [
-      "name"
-    ]
-  ],
-  "61eb4b3061c7057d": [
-    "Removed ",
-    [
-      "name"
-    ]
-  ],
-  "bba3252b2b943b5d": [
-    "Could not remove ",
-    [
-      "name"
-    ]
-  ],
+  "fe3d32735526a095": ["Could not open ", ["name"]],
+  "c22c6a20316ceaa5": ["Could not enable ", ["name"]],
+  "adc0e52c71e765bd": ["Could not disable ", ["name"]],
+  "61eb4b3061c7057d": ["Removed ", ["name"]],
+  "bba3252b2b943b5d": ["Could not remove ", ["name"]],
   "69b182015e610ba8": "Extensions can read or change pages according to their permissions. They run in every desktop browser profile except Incognito.",
   "3a4294152588d407": "Add extension",
   "c4f16adb23ecb0cf": "From a browser on this computer…",
   "580a00b52ec5a824": "From the Chrome Web Store…",
-  "2e2d8880065f5a95": [
-    "Options for ",
-    [
-      "name"
-    ]
-  ],
+  "2e2d8880065f5a95": ["Options for ", ["name"]],
   "795f6b613f378165": "Remove",
-  "3d21e9115ddf0a35": [
-    "Added ",
-    [
-      "name"
-    ]
-  ],
+  "3d21e9115ddf0a35": ["Added ", ["name"]],
   "d2434ba2225f7d50": "Add from a browser",
   "1313bccc9927f241": "Copy an extension from another browser on this computer. If it needs an account, sign in again inside T3 Code.",
   "299d10cfee69f978": "Looking for browsers…",
@@ -25034,16 +24994,7 @@
   "3313efe815277717": "Передача заменена",
   "7f0011b63bf80d10": "Передача не доставлена",
   "f16d2dea36aa02ff": "Сведения о передаче недоступны",
-  "b6178a724ee65bec": [
-    "Включено: ",
-    [
-      "included"
-    ],
-    " · Пропущено: ",
-    [
-      "omitted"
-    ]
-  ],
+  "b6178a724ee65bec": ["Включено: ", ["included"], " · Пропущено: ", ["omitted"]],
   "b02bcfa6efac2ea9": "Скопировать восстановленный текст",
   "dd7725626ea7c8ee": "Скопировать содержимое передачи",
   "15780a430de0584d": "Загрузка сведений о передаче…",

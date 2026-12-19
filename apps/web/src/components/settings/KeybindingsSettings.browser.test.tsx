@@ -47,7 +47,9 @@ import { KeybindingsSettingsPanel } from "./KeybindingsSettings";
 
 it("focuses the keybindings filter when the settings page opens", async () => {
   await using _screen = await render(<KeybindingsSettingsPanel />);
-  await expect.element(_screen.getByRole("searchbox", { name: "Search keybindings" })).toHaveFocus();
+  await expect
+    .element(_screen.getByRole("searchbox", { name: "Search keybindings" }))
+    .toHaveFocus();
 });
 
 it("unassigns a default shortcut and restores its condition when one is assigned again", async () => {

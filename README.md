@@ -73,7 +73,6 @@ Source for the current custom builds is available on the [Linux desktop branch](
 ### Local experiments
 
 - **Command palette ranking.** A prototype ranks frequently used actions higher and uses frequency to break close search matches.
-- **Android password input.** A local patch requests the keyboard after the password field gains focus.
 
 ## What you get
 

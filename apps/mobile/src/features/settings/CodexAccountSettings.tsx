@@ -9,12 +9,11 @@ import {
   type ProviderInstanceConfig,
   type ServerProvider,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { TextInput, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ControlPill } from "../../components/ui/ControlPill";
-import { m } from "../../i18n/messages";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { SettingsTarget } from "./settings-environment-filter";
@@ -36,6 +35,7 @@ export function CodexAccountSettings({
   readonly readOnly: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const mutate = useAtomCommand(serverEnvironment.mutateProviderInstance, { reportFailure: false });
   const canWrite = useAtomValue(
     serverEnvironment.mutateProviderInstance.permissionAtom(environment.environmentId),
@@ -50,9 +50,9 @@ export function CodexAccountSettings({
   const lockPath = "providerInstances." + provider.instanceId;
   const editable = !readOnly && canWrite && !isManagedSettingPath(policy, lockPath);
   const fields: ReadonlyArray<{ key: PathField; label: string; placeholder?: string }> = [
-    { key: "homePath", label: gt("CODEX_HOME path"), placeholder: "~/.codex" },
-    { key: "shadowHomePath", label: gt("Shadow home path") },
-    { key: "launchArgs", label: gt("Launch arguments") },
+    { key: "homePath", label: gt`CODEX_HOME path`, placeholder: "~/.codex" },
+    { key: "shadowHomePath", label: gt`Shadow home path` },
+    { key: "launchArgs", label: gt`Launch arguments` },
   ];
   const name = provider.displayName ?? "Codex";
 
@@ -86,7 +86,7 @@ export function CodexAccountSettings({
       setEdits(null);
     } else if (!isAtomCommandInterrupted(result)) {
       const failure = squashAtomCommandFailure(result);
-      setError(errorDisplayMessage(failure, m) ?? gt("Could not save Codex settings."));
+      setError(errorDisplayMessage(failure, m) ?? gt`Could not save Codex settings.`);
     }
   }
 
@@ -99,11 +99,11 @@ export function CodexAccountSettings({
           </Text>
           <Text textRole="footnote" className="text-foreground-muted" numberOfLines={2}>
             {provider.auth.email ??
-              (provider.auth.status === "authenticated" ? gt("Signed in") : gt("CLI sign-in"))}
+              (provider.auth.status === "authenticated" ? gt`Signed in` : gt`CLI sign-in`)}
           </Text>
         </View>
         {editable && edits === null ? (
-          <ControlPill variant="pill" label={gt("Edit")} onPress={() => setEdits({})} />
+          <ControlPill variant="pill" label={gt`Edit`} onPress={() => setEdits({})} />
         ) : null}
       </View>
       {edits !== null ? (
@@ -136,7 +136,7 @@ export function CodexAccountSettings({
           <View className="flex-row justify-end gap-2">
             <ControlPill
               variant="pill"
-              label={gt("Cancel")}
+              label={gt`Cancel`}
               disabled={saving}
               onPress={() => {
                 setEdits(null);
@@ -145,7 +145,7 @@ export function CodexAccountSettings({
             />
             <ControlPill
               variant="primary"
-              label={gt("Save")}
+              label={gt`Save`}
               disabled={!editable || saving || !Object.keys(edits).length}
               onPress={() => void save()}
             />

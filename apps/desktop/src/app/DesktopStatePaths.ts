@@ -1,6 +1,6 @@
 import * as Option from "effect/Option";
 import { linuxAppDirectories } from "@t3tools/shared/linuxAppDirectories";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- The early Electron startup hook resolves desktop settings before the Effect runtime starts.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The early Electron startup hook resolves desktop settings before the Effect runtime starts.
 import * as NodeFS from "node:fs";
 
 export type JoinPath = (first: string, ...segments: string[]) => string;

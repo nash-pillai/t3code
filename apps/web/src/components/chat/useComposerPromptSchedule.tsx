@@ -59,7 +59,7 @@ export function useComposerPromptSchedule({
     event.stopPropagation();
     void api.contextMenu
       .show(
-        [{ id: "schedule-prompt", label: gt("Schedule for later…") }] as const,
+        [{ id: "schedule-prompt", label: gt`Schedule for later…` }] as const,
         { x: event.clientX, y: event.clientY },
         contextMenuSourceOf(event),
       )
@@ -73,7 +73,7 @@ export function useComposerPromptSchedule({
           });
         }
       })
-      .catch(() => toastManager.add({ type: "error", title: gt("Could not open the menu.") }));
+      .catch(() => toastManager.add({ type: "error", title: gt`Could not open the menu.` }));
   });
   return {
     onContextMenu: available && readTarget !== null ? showMenu : undefined,
@@ -120,11 +120,11 @@ function ScheduleComposerPromptDialog({
     if (!available || pending.current) return;
     const runAt = new Date(date);
     if (!Number.isFinite(runAt.getTime()) || runAt.getTime() <= Date.now()) {
-      setError(gt("Choose a future date and time."));
+      setError(gt`Choose a future date and time.`);
       return;
     }
     if (toDateTimeLocalValue(runAt) !== date) {
-      setError(gt("That time does not exist in your time zone."));
+      setError(gt`That time does not exist in your time zone.`);
       return;
     }
     pending.current = true;
@@ -142,13 +142,13 @@ function ScheduleComposerPromptDialog({
     });
     if (result._tag === "Success") {
       onScheduled(selection.target);
-      toastManager.add({ type: "success", title: gt("Prompt scheduled") });
+      toastManager.add({ type: "success", title: gt`Prompt scheduled` });
       onClose();
       return;
     }
     pending.current = false;
     setSaving(false);
-    if (!isAtomCommandInterrupted(result)) setError(gt("Could not save scheduled task"));
+    if (!isAtomCommandInterrupted(result)) setError(gt`Could not save scheduled task`);
   }
 
   return (

@@ -1,4 +1,8 @@
 import {
+  selectEnvironmentUsage,
+  type EnvironmentUsageStatus,
+} from "@t3tools/client-runtime/state/usage-selection";
+import {
   EnvironmentId,
   ThreadId,
   UsageDay,
@@ -8,7 +12,6 @@ import {
 import type { UsageThreadTotals } from "@t3tools/shared/usageMerge";
 import { expect, it } from "vite-plus/test";
 import { act, render } from "../../../test/render";
-import { deriveUsageSelection, type EnvironmentUsageStatus } from "../../state/usage";
 import { UsageThreadBreakdown } from "./UsageThreadBreakdown";
 import "~/index.css";
 
@@ -162,7 +165,7 @@ it("keeps only the selected host and visible providers in the thread view", () =
       scanDurationMs: 1,
     },
   });
-  const { merged } = deriveUsageSelection(
+  const { merged } = selectEnvironmentUsage(
     [host("host-a"), host("host-b")],
     new Set([environmentId]),
     new Set(["claude"]),

@@ -1,12 +1,6 @@
 /**
- * Browser extensions for the in-app preview browser.
- *
- * Extensions are installed once and load into every persistent browser
- * profile; each profile keeps its own extension data (a password manager's
- * sign-in, for example). Incognito profiles run without extensions, as in
- * Chrome by default.
- *
- * @module PreviewExtensions
+ * Persistent profiles share the extension registry and keep separate extension data.
+ * Incognito profiles never load extensions.
  */
 import * as Schema from "effect/Schema";
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";

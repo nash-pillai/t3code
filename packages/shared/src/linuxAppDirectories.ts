@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- This helper resolves POSIX paths even when called by tests on Windows.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- This helper resolves POSIX paths even when called by tests on Windows.
 import * as NodePath from "node:path";
 
 const path = NodePath.posix;

@@ -22,7 +22,7 @@ export interface NaturalDateTimeOptions {
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
-export function formatLocalDateTimeValue(
+function formatLocalDateTimeValue(
   year: number,
   month: number,
   day: number,

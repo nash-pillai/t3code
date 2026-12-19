@@ -20,6 +20,7 @@ import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import { m } from "../i18n/messages.ts";
 import { resolveSpellCheckerLanguages } from "../window/SpellCheckerLanguages.ts";
+import { GOOGLE_SIGN_IN_ORIGIN } from "./extensions/GoogleSignInExtension.ts";
 
 const PREVIEW_PARTITION_PREFIX = "persist:t3code-preview-";
 /** Ephemeral partitions omit persist: but retain a product prefix so the webview gate recognizes them. */
@@ -63,6 +64,10 @@ const externalProtocolPromptUrl = (rawUrl: string | undefined): string | null =>
     return null;
   }
 };
+
+// A Chrome User-Agent from a browser without Chrome's brands gets Google's full sign-in flow, which
+// rejects this browser as embedded after the email step. The Electron User-Agent gets the lite flow.
+const isGoogleSignInUrl = (url: string): boolean => url.startsWith(GOOGLE_SIGN_IN_ORIGIN);
 
 const GREASE_CHARS = [" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_"];
 const GREASE_VERSIONS = ["8", "99", "24"];
@@ -112,18 +117,19 @@ const requestHeaderCompatibility = new WeakMap<Session, boolean>();
 
 /** Electron gives its session request hooks precedence over extension request filtering. */
 export const setRequestHeaderCompatibility = (
-  session: Session,
+  targetSession: Session,
   platform: NodeJS.Platform,
   enabled: boolean,
 ): void => {
-  if (requestHeaderCompatibility.get(session) === enabled) return;
+  if (requestHeaderCompatibility.get(targetSession) === enabled) return;
   if (!enabled) {
-    session.webRequest.onBeforeSendHeaders(null);
-    requestHeaderCompatibility.set(session, false);
+    targetSession.webRequest.onBeforeSendHeaders(null);
+    requestHeaderCompatibility.set(targetSession, false);
     return;
   }
   const clientHints = lowEntropyClientHints(process.versions.chrome, platform);
-  session.webRequest.onBeforeSendHeaders(
+  const electronUserAgent = session.defaultSession.getUserAgent();
+  targetSession.webRequest.onBeforeSendHeaders(
     { urls: ["http://*/*", "https://*/*"] },
     ({ url, resourceType, requestHeaders }, callback) => {
       let next = requestHeaders;
@@ -135,10 +141,14 @@ export const setRequestHeaderCompatibility = (
       ) {
         next = { ...next, ...clientHints };
       }
+      if (isGoogleSignInUrl(url)) {
+        const name = Object.keys(next).find((key) => key.toLowerCase() === "user-agent");
+        if (name !== undefined) next = { ...next, [name]: electronUserAgent };
+      }
       callback(next === requestHeaders ? {} : { requestHeaders: next });
     },
   );
-  requestHeaderCompatibility.set(session, true);
+  requestHeaderCompatibility.set(targetSession, true);
 };
 
 const MAX_PROMPT_URL_LENGTH = 300;

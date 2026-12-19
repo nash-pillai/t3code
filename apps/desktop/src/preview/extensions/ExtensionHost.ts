@@ -1,4 +1,5 @@
-// @effect-diagnostics globalTimers:off globalDate:off -- The extension host answers extension IPC and Electron events imperatively, outside any Effect runtime.
+// oxlint-disable effecttsgo/global-timers -- Extension IPC and Electron events run outside the Effect runtime.
+// oxlint-disable effecttsgo/global-date -- Chrome extension APIs expose wall-clock timestamps.
 import type {
   PreviewExtension,
   PreviewExtensionAction,
@@ -13,6 +14,7 @@ import {
   ipcMain,
   nativeImage,
   net,
+  session as electronSession,
   webContents as AllWebContents,
   webFrameMain,
   type IpcMainInvokeEvent,
@@ -33,6 +35,7 @@ import {
   readIconDataUrl,
   resolveInside,
 } from "./ExtensionStore.ts";
+import { writeGoogleSignInExtension } from "./GoogleSignInExtension.ts";
 import { type ExtensionIconSet, localizeManifestString, manifestAction } from "./manifest.ts";
 import { NativeHostPorts } from "./NativeHostPorts.ts";
 import { globToRegExp, matchesUrlPattern } from "./urlPatterns.ts";
@@ -92,6 +95,7 @@ interface SessionState {
   /** Loaded extension ids, mapped to the version loaded. */
   readonly loaded: Map<string, string>;
   readonly requestBlockers: Set<string>;
+  googleSignInReady?: Promise<void> | undefined;
   readonly actions: Map<string, ActionStore>;
   readonly menus: Map<string, Map<string | number, Dict>>;
   /** Optional permissions each extension has requested, by extension id. */
@@ -117,6 +121,7 @@ export interface ExtensionHostOptions {
   readonly store: ExtensionStore;
   /** The built preview-extension-preload.cjs. */
   readonly preloadPath: string;
+  readonly googleSignInDirectory: string;
   readonly platform: NodeJS.Platform;
   readonly homeDirectory: string;
   /** Sent to the Chrome Web Store, which serves the package built for it. */
@@ -166,15 +171,7 @@ const pickSized = <T>(value: unknown, isLeaf: (candidate: unknown) => boolean): 
   return (entries.find(([size]) => size >= ICON_SIZE) ?? entries.at(-1))?.[1] as T | undefined;
 };
 
-/**
- * Runs Chrome extensions in the preview browser's persistent profiles.
- *
- * Electron loads an extension and supports part of its API. This fills in
- * what the browser around it normally provides: the windows and tabs the
- * preview has, the toolbar button and its popup, native messaging to desktop
- * companions, and namespaces such as `contextMenus` that extensions expect to
- * exist. The extension side of that lives in preview-extension-preload.ts.
- */
+/** Supplies Chrome extension UI and desktop capabilities to persistent preview sessions. */
 export class ExtensionHost {
   readonly #options: ExtensionHostOptions;
   readonly #sessions = new Map<Session, SessionState>();
@@ -193,6 +190,7 @@ export class ExtensionHost {
   readonly #handlers: Readonly<Record<string, Handler>>;
   readonly #disposers: Array<() => void> = [];
   #installed: Promise<ReadonlyArray<InstalledExtension>> | undefined;
+  #googleSignInFiles: Promise<void> | undefined;
   #lastFocusedWindowId: number | undefined;
   #popup:
     | { readonly session: Session; readonly extensionId: string; readonly close: () => void }
@@ -237,9 +235,6 @@ export class ExtensionHost {
     this.#popup?.close();
     for (const notification of this.#notifications.values()) notification.close();
   }
-
-  // ---------------------------------------------------------------------------
-  // Sessions and loading
 
   /** Loads the enabled extensions into a persistent preview session. Idempotent. */
   attachSession(session: Session, ownerWebContentsId?: number, tunnelled = false): Promise<void> {
@@ -298,6 +293,7 @@ export class ExtensionHost {
   async #load(state: SessionState, extension: InstalledExtension): Promise<void> {
     this.#unload(state, extension.id);
     if (extension.manifest.permissions?.includes("webRequestBlocking")) {
+      await this.#ensureGoogleSignInExtension(state);
       state.requestBlockers.add(extension.id);
       this.#updateRequestHeaderCompatibility(state);
     }
@@ -320,6 +316,28 @@ export class ExtensionHost {
         error: errorMessage(error),
       });
     }
+  }
+
+  #ensureGoogleSignInExtension(state: SessionState): Promise<void> {
+    const directory = this.#options.googleSignInDirectory;
+    // An Electron webRequest listener takes precedence for the whole session, even with a
+    // URL filter. Give the Google header rewrite to Chromium alongside the request blocker.
+    state.googleSignInReady ??= (this.#googleSignInFiles ??= writeGoogleSignInExtension(
+      directory,
+      electronSession.defaultSession.getUserAgent(),
+    ).catch((error: unknown) => {
+      this.#googleSignInFiles = undefined;
+      throw error;
+    }))
+      .then(() => state.session.extensions.loadExtension(directory, { allowFileAccess: false }))
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        state.googleSignInReady = undefined;
+        this.#options.log("Google sign-in compatibility extension failed to load", {
+          error: errorMessage(error),
+        });
+      });
+    return state.googleSignInReady;
   }
 
   #unload(state: SessionState, extensionId: string): void {
@@ -382,9 +400,6 @@ export class ExtensionHost {
       this.#options.onChange();
     }, 50);
   }
-
-  // ---------------------------------------------------------------------------
-  // Installing
 
   async importFromProfile(input: {
     readonly profilePath: string;
@@ -464,9 +479,6 @@ export class ExtensionHost {
     this.#installed = undefined;
     this.#notifyChange();
   }
-
-  // ---------------------------------------------------------------------------
-  // Toolbar
 
   /** Installed extensions, with toolbar state as one preview tab sees it. */
   async list(tabWebContentsId?: number): Promise<ReadonlyArray<PreviewExtension>> {
@@ -695,9 +707,6 @@ export class ExtensionHost {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Contexts and events
-
   #workerStatusChanged(state: SessionState, versionId: number, status: string): void {
     const key = `worker:${state.key}:${versionId}`;
     if (status === "stopping" || status === "stopped") {
@@ -788,9 +797,6 @@ export class ExtensionHost {
       context.send(name, args);
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // Tabs and windows
 
   /** Follows a preview tab or extension window so extensions can see it as a tab. */
   #track(contents: WebContents): void {
@@ -1155,9 +1161,6 @@ export class ExtensionHost {
     });
     return window;
   }
-
-  // ---------------------------------------------------------------------------
-  // API implementations
 
   #makeHandlers(): Readonly<Record<string, Handler>> {
     const requirePermission = async (context: ExtensionContext, permission: string) => {

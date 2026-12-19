@@ -1,5 +1,6 @@
 import type { EnvironmentId, PullRequestLinkedThreadsResult } from "@t3tools/contracts";
 
+import type { CommandPaletteView } from "./components/CommandPalette.logic";
 import type { DraftId } from "./composerDraftStore";
 import {
   dispatchCommandPalette,
@@ -40,6 +41,10 @@ export function openCommandPalette(detail: CommandPaletteOpenDetail = {}): void 
   } else {
     dispatchCommandPalette({ _tag: "SetOpen", open: true });
   }
+}
+
+export function openCommandPaletteSubmenu(view: CommandPaletteView): void {
+  if (isCommandPaletteMounted()) dispatchCommandPalette({ _tag: "OpenSubmenu", view });
 }
 
 /**

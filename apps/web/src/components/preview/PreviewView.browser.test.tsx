@@ -111,6 +111,7 @@ vi.mock(import("~/previewStateStore"), async (original) => ({
     desktopByTabId: {
       "tab-1": {
         hasWebContents: true,
+        webContentsId: 1,
         navStatus: mocks.idleDesktopOverlay
           ? { _tag: "Idle" }
           : { _tag: "Success", url: "http://example.com/", title: "Example" },

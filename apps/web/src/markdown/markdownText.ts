@@ -1,3 +1,5 @@
+import type { CodexResponseAnnotation } from "@t3tools/contracts";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { decodeHTMLStrict } from "entities";
 import {
   codexArtifactTemplatePresentationLabel,
@@ -11,7 +13,8 @@ import { isWindowsAbsolutePath } from "@t3tools/shared/path";
 
 import { codexDirectiveSources, type CodexDirectiveSource } from "./wordsHast";
 
-const CODEX_DIRECTIVE = /:codex-file-citation|:codex-followup|::artifact-template/;
+const CODEX_DIRECTIVE =
+  /:codex-annotation|:codex-file-citation|:codex-followup|::artifact-template/;
 
 /** Replaces each directive with what `replacement` returns for it; undefined keeps it. */
 function replaceDirectives(
@@ -44,8 +47,23 @@ function replaceDirectives(
   return rendered;
 }
 
+export function renderCodexAnnotations(
+  markdown: string,
+  annotations: readonly CodexResponseAnnotation[],
+) {
+  if (!markdown.includes(":codex-annotation{")) return markdown;
+  return replaceDirectives(markdown, ({ name, attributes, inLink }) => {
+    if (name !== "codex-annotation") return undefined;
+    const match = annotations.find(
+      (a) => a.id === attributes.id && String(a.index) === attributes.index,
+    );
+    return !inLink && match ? serializeAssistantCitation(match.citation) : "";
+  });
+}
+
 /** A file citation as the Markdown link it shows as, and a follow-up as its label. */
 function inlineDirectiveMarkdown(directive: CodexDirectiveSource): string | undefined {
+  if (directive.name === "codex-annotation") return "";
   if (directive.name === "codex-file-citation") {
     const citation = directive.inLink ? null : resolveCodexFileCitationLink(directive.attributes);
     return citation ? codexFileCitationMarkdown(citation) : undefined;

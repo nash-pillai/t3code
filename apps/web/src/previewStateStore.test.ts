@@ -146,6 +146,7 @@ describe("previewStateStore (single-tab)", () => {
     applyPreviewServerSnapshot(ref, snapshot);
     const overlay = {
       hasWebContents: true,
+      webContentsId: 1,
       navStatus: { _tag: "Idle" as const },
       canGoBack: true,
       canGoForward: false,
@@ -203,6 +204,7 @@ describe("previewStateStore (single-tab)", () => {
     applyPreviewServerSnapshot(ref, second);
     applyPreviewDesktopState(ref, first.tabId, {
       hasWebContents: true,
+      webContentsId: 1,
       navStatus: { _tag: "Idle" as const },
       canGoBack: true,
       canGoForward: false,
@@ -234,6 +236,7 @@ describe("previewStateStore (single-tab)", () => {
     applyPreviewServerSnapshot(ref, active);
     applyPreviewDesktopState(ref, stale.tabId, {
       hasWebContents: true,
+      webContentsId: 1,
       navStatus: { _tag: "Idle" as const },
       canGoBack: false,
       canGoForward: false,

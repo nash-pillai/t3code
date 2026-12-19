@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- FIFO gates must be released with a synchronous
 // open on the main thread, because the Effect FileSystem queues behind the pinned libuv pool.
+import { annotationsForReply, indexCodexAnnotations } from "./CodexResponseAnnotations.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -9,6 +10,8 @@ import * as NodeZlib from "node:zlib";
 import { describe, expect, it } from "@effect/vitest";
 import {
   AgentSessionImportSource,
+  EnvironmentId,
+  MessageId,
   type OrchestrationProjectShell,
   ProjectId,
   ProviderDriverKind,
@@ -1959,6 +1962,40 @@ describe("parseAgentSessionTranscript", () => {
     });
   });
 
+  it("retains all text and the last message time for a selected Codex session", () => {
+    const lastMessage = "2026-08-24T12:00:00.000Z";
+    const contents = [
+      encodeTranscriptRecord({ type: "session_meta", payload: { id: "codex-session" } }),
+      encodeTranscriptRecord({
+        type: "event_msg",
+        timestamp: "2026-08-23T10:00:00.000Z",
+        payload: { type: "user_message", message: "Start this session" },
+      }),
+      ...Array.from({ length: 220 }, (_, index) =>
+        encodeTranscriptRecord({
+          type: "response_item",
+          timestamp: lastMessage,
+          payload: {
+            type: "message",
+            role: "assistant",
+            content: [{ type: "output_text", text: "Reply " + index }],
+          },
+        }),
+      ),
+    ].join("\n");
+    const thread = AgentSessionScanner.parseAgentSessionTranscript({
+      source: "codex",
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      fallbackSessionId: "unused",
+      lastActiveAtMs: Date.parse("2026-08-27T00:00:00.000Z"),
+      fullHistory: true,
+      contents,
+    });
+    expect(thread?.messages).toHaveLength(221);
+    expect(thread?.updatedAt).toBe(lastMessage);
+    expect(thread?.omittedMessageCount).toBe(0);
+  });
+
   it("keeps a Claude prompt sent mid-turn, which Claude stores as a queued_command attachment", () => {
     const thread = AgentSessionScanner.parseAgentSessionTranscript({
       contents: [
@@ -2112,4 +2149,63 @@ describe("parseAgentSessionTranscript", () => {
         : { title: thread.title, texts: thread.messages.map((message) => message.text) },
     ).toEqual(expected);
   });
+});
+
+it("resolves Codex annotations across omitted import history without reusing a previous turn's index", async () => {
+  const marker = ':codex-annotation{index="1" id="key"}';
+  const message = (role: string, id: string, text: string) =>
+    JSON.stringify({
+      type: "response_item",
+      payload: {
+        id,
+        type: "message",
+        role,
+        content: [{ type: role === "assistant" ? "output_text" : "input_text", text }],
+      },
+    });
+  const block = (id?: string) =>
+    `<response-annotations>\n${JSON.stringify([{ id, text: "wider source rollout", annotation: "what is this?", source: { messageId: "original", startOffset: 1 } }])}\n</response-annotations>`;
+  const index = await indexCodexAnnotations([
+    message("assistant", "original", "The wider source rollout is pending."),
+    message("user", "hidden", block("key")),
+    message("assistant", "imported", marker),
+    message("user", "next", "Another question"),
+    message("assistant", "later", "Later " + marker),
+    message("user", "without-id", block()),
+    message("assistant", "last", ':codex-annotation{index="1"}'),
+  ]);
+  const reply = { messageId: MessageId.make("reply"), text: marker, nativeItemRef: null };
+  const resolve = (text: string) =>
+    annotationsForReply(
+      index,
+      { ...reply, text },
+      [],
+      ThreadId.make("thread"),
+      EnvironmentId.make("environment"),
+    );
+  for (const text of [marker, "Later " + marker, ':codex-annotation{index="1"}']) {
+    expect(resolve(text)).toMatchObject([
+      {
+        citation: { text: "wider source rollout", comment: "what is this?", start: 4, end: 24 },
+        source: "The wider source rollout is pending.",
+      },
+    ]);
+  }
+  expect(resolve('Later :codex-annotation{index="1"}')).toEqual([]);
+  expect(resolve(marker.replace("key", "unknown"))).toEqual([]);
+  expect(
+    annotationsForReply(
+      index,
+      reply,
+      [
+        {
+          ...reply,
+          messageId: MessageId.make("existing"),
+          text: "The wider source rollout is pending.",
+        },
+      ],
+      ThreadId.make("thread"),
+      EnvironmentId.make("environment"),
+    )[0]?.citation.messageId,
+  ).toBe("existing");
 });

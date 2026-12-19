@@ -1,3 +1,7 @@
+import { CodexAnnotationSources } from "./AssistantCitationChip";
+import { renderCodexAnnotations } from "../../markdown/markdownText";
+import { orchestrationEnvironment } from "../../state/orchestration";
+import { useEnvironmentQuery } from "../../state/query";
 import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
 import {
   clearReadAloudHover,
@@ -5,6 +9,7 @@ import {
   jumpReadAloudOnClick,
   readAloudHighlightRoot,
 } from "../../speech/readAloudHighlight";
+import { extractCodexMemoryCitations } from "@t3tools/shared/codexMemoryCitations";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
 import { MessageId, type TurnItemId } from "@t3tools/contracts";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
@@ -40,7 +45,21 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     row.message.streaming ? ctx.threadRef : null,
     row.projectedItem?.item.id,
   );
-  const text = liveText ?? row.message.text;
+  const rawText = liveText ?? row.message.text;
+  const { text, citations } = row.message.streaming
+    ? { text: rawText, citations: [] }
+    : extractCodexMemoryCitations(rawText);
+  const annotations = useEnvironmentQuery(
+    ctx.threadRef && !row.message.streaming && text.includes(":codex-annotation{")
+      ? orchestrationEnvironment.codexResponseAnnotations({
+          environmentId: ctx.threadRef.environmentId,
+          input: {
+            threadId: row.projectedItem?.sourceThreadId ?? ctx.threadRef.threadId,
+            messageId: row.message.id,
+          },
+        })
+      : null,
+  ).data;
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const messageText =
     !row.message.streaming && !row.suppressEmptyResponse && text.trim().length === 0
@@ -69,28 +88,45 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             request={ctx.citationRequest}
             listRef={ctx.listRef}
           >
-            <ChatMarkdown
-              text={messageText}
-              renderInsights
-              previewMarkdownFences
-              cwd={ctx.markdownCwd}
-              agentDirectories={() =>
-                ctx.threadRef && row.projectedItem
-                  ? agentWorkingDirectories(readThreadTurnItems(ctx.threadRef), row.projectedItem)
-                  : []
-              }
-              threadRef={ctx.threadRef ?? undefined}
-              isStreaming={Boolean(row.message.streaming)}
-              streamingId={row.message.id}
-              lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
-              skills={ctx.skills}
-              headingLevelOffset={MESSAGE_HEADING_LEVEL}
-              onUseArtifactTemplate={ctx.onUseArtifactTemplate}
-              onRunShellCommand={ctx.onRunShellCommand}
-              onImageExpand={ctx.onImageExpand}
-            />
+            <CodexAnnotationSources value={annotations}>
+              <ChatMarkdown
+                text={annotations ? renderCodexAnnotations(messageText, annotations) : messageText}
+                renderInsights
+                previewMarkdownFences
+                cwd={ctx.markdownCwd}
+                agentDirectories={() =>
+                  ctx.threadRef && row.projectedItem
+                    ? agentWorkingDirectories(readThreadTurnItems(ctx.threadRef), row.projectedItem)
+                    : []
+                }
+                threadRef={ctx.threadRef ?? undefined}
+                isStreaming={Boolean(row.message.streaming)}
+                streamingId={row.message.id}
+                lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
+                skills={ctx.skills}
+                headingLevelOffset={MESSAGE_HEADING_LEVEL}
+                onUseArtifactTemplate={ctx.onUseArtifactTemplate}
+                onRunShellCommand={ctx.onRunShellCommand}
+                onImageExpand={ctx.onImageExpand}
+              />
+            </CodexAnnotationSources>
           </AssistantCitationSource>
         </div>
+        {citations.length ? (
+          <details className="mt-2 text-xs text-muted-foreground">
+            <summary className="cursor-pointer">
+              <T>Memory sources</T>
+            </summary>
+            <ul className="mt-1 space-y-1">
+              {citations.map((citation) => (
+                <li key={JSON.stringify(citation)}>
+                  <span className="font-mono">{citation.source}</span>
+                  {citation.note ? <span> · {citation.note}</span> : null}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
         {!row.showAssistantMeta &&
         !row.assistantMetaBelow &&
         row.projectedItem?.item.status === "interrupted" ? (

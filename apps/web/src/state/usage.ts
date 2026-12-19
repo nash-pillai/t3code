@@ -119,6 +119,7 @@ export interface UsageView {
 export function mergeAnsweredUsage(
   environments: readonly EnvironmentUsageStatus[],
   keepBucket?: (bucket: UsageBucket) => boolean,
+  includeThreads = false,
 ): MergedUsage {
   const answered: EnvironmentUsage[] = environments.flatMap(({ environmentId, label, summary }) =>
     summary === null
@@ -134,7 +135,7 @@ export function mergeAnsweredUsage(
           },
         ],
   );
-  return mergeUsage(answered, USAGE_CONTRACT_VERSION);
+  return mergeUsage(answered, USAGE_CONTRACT_VERSION, includeThreads);
 }
 
 const NO_HIDDEN_PROVIDERS: ReadonlySet<UsageProviderKind> = new Set();
@@ -171,10 +172,11 @@ function withoutProviders(
   );
 }
 
-function deriveSelection(
+export function deriveUsageSelection(
   environments: readonly EnvironmentUsageStatus[],
   selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null,
   hiddenProviders: ReadonlySet<UsageProviderKind>,
+  includeThreads: boolean,
 ) {
   const selectedEnvironments =
     selectedEnvironmentIds === null
@@ -185,7 +187,12 @@ function deriveSelection(
     selectedEnvironmentIds,
     hiddenProviders,
     selectedEnvironments,
-    merged: mergeAnsweredUsage(withoutProviders(selectedEnvironments, hiddenProviders)),
+    includeThreads,
+    merged: mergeAnsweredUsage(
+      withoutProviders(selectedEnvironments, hiddenProviders),
+      undefined,
+      includeThreads,
+    ),
   };
 }
 
@@ -194,7 +201,9 @@ export function useUsage(
   selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null = null,
   hiddenProviders: ReadonlySet<UsageProviderKind> = NO_HIDDEN_PROVIDERS,
 ): UsageView {
+  const includeThreads = input.includeThreads === true;
   const windowKey = JSON.stringify({
+    includeThreads: input.includeThreads,
     sinceDay: input.sinceDay,
     untilDay: input.untilDay,
     timeZone: input.timeZone,
@@ -206,15 +215,21 @@ export function useUsage(
   const environments = useAtomValue(atom);
   // Identity-based render sync needs a derivation retained by inputs across renders.
   const [derived, setDerived] = useState(() =>
-    deriveSelection(environments, selectedEnvironmentIds, hiddenProviders),
+    deriveUsageSelection(environments, selectedEnvironmentIds, hiddenProviders, includeThreads),
   );
   let current = derived;
   if (
     derived.environments !== environments ||
+    derived.includeThreads !== includeThreads ||
     !sameSet(derived.selectedEnvironmentIds, selectedEnvironmentIds) ||
     !sameSet(derived.hiddenProviders, hiddenProviders)
   ) {
-    current = deriveSelection(environments, selectedEnvironmentIds, hiddenProviders);
+    current = deriveUsageSelection(
+      environments,
+      selectedEnvironmentIds,
+      hiddenProviders,
+      includeThreads,
+    );
     setDerived(current);
   }
   const { selectedEnvironments, merged } = current;

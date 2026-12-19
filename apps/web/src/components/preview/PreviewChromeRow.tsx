@@ -49,6 +49,7 @@ interface Props {
   pickDisabled?: boolean | undefined;
   pickDisabledReason?: string | undefined;
   trailingActions?: ReactNode;
+  extensionActions?: ReactNode;
   leadingActions?: ReactNode;
 }
 
@@ -79,6 +80,7 @@ export function PreviewChromeRow({
   pickDisabled,
   pickDisabledReason,
   trailingActions,
+  extensionActions,
   leadingActions,
 }: Props) {
   const gt = useGT();
@@ -294,6 +296,7 @@ export function PreviewChromeRow({
             <PictureInPicture2 className={cn(pictureInPicture && "text-primary")} />
           </SharedTooltipTrigger>
         ) : null}
+        {extensionActions}
         {trailingActions}
       </form>
       <div

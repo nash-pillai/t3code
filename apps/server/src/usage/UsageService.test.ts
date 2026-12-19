@@ -525,6 +525,27 @@ describe("UsageService", () => {
           NodeFSP.writeFile(NodePath.join(sessions, "copy.jsonl"), compressed),
         );
         assert.strictEqual(totalOutputTokens(yield* service.readSummary(WINDOW)), 40);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO orchestration_v2_projection_threads
+          (thread_id,project_id,title,default_provider,runtime_mode,interaction_mode,created_at,updated_at,payload_json)
+          VALUES ('t','p','Imported','codex','full-access','default','now','now','{}')`;
+        yield* sql`INSERT INTO orchestration_v2_projection_provider_threads
+          (provider_thread_id,thread_id,provider,driver,status,updated_at,payload_json)
+          VALUES ('pt','t','codex','codex','idle','now','{"nativeThreadRef":{"nativeId":"plain-session"}}')`;
+        yield* sql`INSERT INTO orchestration_v2_projection_run_attempts
+          (attempt_id,thread_id,run_id,attempt_ordinal,root_node_id,provider,provider_thread_id,status,payload_json)
+          VALUES ('a','t','run',1,'root','codex','pt','completed','{"nativeThreadId":"compressed-session"}')`;
+        const detailed = yield* service.readSummary({
+          ...WINDOW,
+          includeThreads: true,
+          maxStaleMs: 60000,
+        });
+        const parts = detailed.buckets.flatMap((b) => b.threads ?? []);
+        assert.strictEqual(parts.length, 1);
+        assert.deepStrictEqual(parts[0]?.thread, { threadId: "t", title: "Imported" });
+        assert.strictEqual(parts[0]?.totals.outputTokens, 40);
+        assert.strictEqual(parts[0]?.records, 2);
+        assert.strictEqual((yield* service.readSummary(WINDOW)).buckets[0]?.threads, undefined);
         yield* Effect.promise(() =>
           NodeFSP.writeFile(
             compressedPath,

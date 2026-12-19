@@ -6,6 +6,7 @@ import {
   type ProviderInstanceConfig,
   ProviderInstanceId,
   resolveProviderInstanceEnabled,
+  ThreadId,
   type UsageAccessRequest,
   USAGE_CONTRACT_VERSION,
   type ServerSettings as ServerSettingsValue,
@@ -16,6 +17,8 @@ import {
   type UsageSummaryInput,
   UsageReadError,
 } from "@t3tools/contracts";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -50,6 +53,7 @@ import type {
 import { grokUsageFormat } from "./grokTranscriptUsage.ts";
 import {
   canonicalModelFilter,
+  indexUsageThreads,
   makeUsageDayFormatter,
   preAggregateFileRecords,
   resolveModelAliases,
@@ -307,6 +311,51 @@ export class UsageService extends Context.Service<
 >()("t3/usage/UsageService") {}
 
 export const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const readThreadIndex = Effect.fn("UsageService.readThreadIndex")(function* () {
+    // Attempts retain prior sessions when a provider is restarted or switched.
+    const rows = yield* sql<{ driver: string; sessionId: string; threadId: string; title: string }>`
+      WITH sessions AS (
+        SELECT thread_id, driver, json_extract(payload_json,'$.nativeThreadRef.nativeId') AS native_id
+        FROM orchestration_v2_projection_provider_threads
+        UNION
+        SELECT a.thread_id, p.driver, json_extract(a.payload_json,'$.nativeThreadId')
+        FROM orchestration_v2_projection_run_attempts a
+        JOIN orchestration_v2_projection_provider_threads p
+          ON p.thread_id=a.thread_id AND p.provider_thread_id=a.provider_thread_id
+      )
+      SELECT s.driver,s.native_id AS sessionId,t.thread_id AS threadId,t.title
+      FROM sessions s JOIN orchestration_v2_projection_threads t ON t.thread_id=s.thread_id
+      WHERE t.deleted_at IS NULL AND s.native_id IS NOT NULL AND s.native_id <> ''
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.tapError((cause) =>
+        Effect.logWarning("failed to attribute usage to threads", { cause }),
+      ),
+      Effect.orElseSucceed(() => []),
+    );
+    const providers = new Map<string, UsageProviderKind>(
+      BUILT_IN_USAGE_DRIVERS.flatMap((driver) =>
+        driver.usage ? [[driver.driverKind, driver.usage.provider] as const] : [],
+      ),
+    );
+    providers.set("grok", "grok");
+    return indexUsageThreads(
+      rows.flatMap((row) => {
+        const provider = providers.get(row.driver);
+        return provider
+          ? [
+              {
+                provider,
+                sessionId: row.sessionId,
+                threadId: ThreadId.make(row.threadId),
+                title: row.title,
+              },
+            ]
+          : [];
+      }),
+    );
+  });
   const serviceScope = yield* Effect.scope;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -1649,7 +1698,7 @@ export const make = Effect.gen(function* () {
     // On a restarted server before the large scan cache is parsed, answer a provisional daily
     // read straight from the persisted summary snapshot (validated against scan/rates cache stat)
     // and warm the raw caches in the background for the follow-up exact scan.
-    if (provisional && input.resolution !== "hour" && !scanCacheLoaded) {
+    if (!input.includeThreads && provisional && input.resolution !== "hour" && !scanCacheLoaded) {
       yield* ensurePersistedSummariesLoaded;
       const saved = persistedSummaries.get(persistedSummaryKey(input, settings))?.summary;
       if (saved !== undefined && persistedSummaryMeta !== null) {
@@ -1702,7 +1751,7 @@ export const make = Effect.gen(function* () {
 
     yield* ensureScanCacheLoaded;
     const maxStaleMs = provisional ? undefined : input.maxStaleMs;
-    if (maxStaleMs !== undefined && maxStaleMs > 0) {
+    if (!input.includeThreads && maxStaleMs !== undefined && maxStaleMs > 0) {
       yield* loadSavedRates;
       const cachedSummary = summaryCache.get(
         summaryCacheKey(input, settings, ratesVersion, fileCacheVersion),
@@ -1938,6 +1987,7 @@ export const make = Effect.gen(function* () {
       providerRateModels.get(provider)?.(model);
 
     const aggregator = new UsageAggregator({
+      ...(input.includeThreads ? { threadFor: yield* readThreadIndex() } : {}),
       timeZone: input.timeZone,
       sinceDay: input.sinceDay,
       untilDay: input.untilDay,
@@ -2102,7 +2152,9 @@ export const make = Effect.gen(function* () {
 
       for (const file of filesByDir[index] ?? []) {
         const cached = activeCachedFiles.get(file);
+        // Daily file rollups no longer distinguish which session paid for each record.
         const canUseRollup =
+          !input.includeThreads &&
           isDaily &&
           cached !== undefined &&
           isIsolatedCachedFile(cached) &&
@@ -2294,7 +2346,7 @@ export const make = Effect.gen(function* () {
         (source) =>
           source.refreshing === true || source.status === "partial" || source.status === "failed",
       );
-    if (isSettledSummary) {
+    if (isSettledSummary && !input.includeThreads) {
       rememberSummary(
         summaryCacheKey(input, settings, scanRatesVersion, scanFileCacheVersion),
         summary,
@@ -2341,6 +2393,7 @@ export const make = Effect.gen(function* () {
       input.untilTime ?? null,
       settings,
       input.awaitRefresh === true,
+      input.includeThreads === true,
       provisional,
       input.modelFilter ?? null,
       !provisional ? (input.maxStaleMs ?? 0) : 0,

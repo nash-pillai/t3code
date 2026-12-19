@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { resolveModelAliases, UsageAggregator } from "./usageAggregation.ts";
+import { ThreadId } from "@t3tools/contracts";
+import { indexUsageThreads, resolveModelAliases, UsageAggregator } from "./usageAggregation.ts";
 import type { RateTable } from "./usagePricing.ts";
 import type { UsageRecord } from "@t3tools/provider-core/server/usage";
 
@@ -193,4 +194,62 @@ describe("UsageAggregator", () => {
     expect(result.buckets[0]?.costUsd).toBeCloseTo(0.00925, 9);
     expect(result.buckets[0]?.unpricedRecords).toBe(0);
   });
+});
+
+it("attributes only unique native sessions within each provider", () => {
+  const owner = {
+    threadId: ThreadId.make("a"),
+    title: "A",
+    provider: "codex" as const,
+    sessionId: "shared",
+  };
+  const other = { ...owner, threadId: ThreadId.make("b") };
+  const lookup = indexUsageThreads([owner, owner, { ...other, provider: "claude" }]);
+  expect(lookup(owner)?.threadId).toBe("a");
+  expect(lookup({ ...owner, provider: "claude" })?.threadId).toBe("b");
+  expect(lookup({ ...owner, sessionId: "missing" })).toBeNull();
+  expect(indexUsageThreads([owner, other, owner])(owner)).toBeNull();
+});
+
+it("splits only the filtered, deduplicated records and their final prices", () => {
+  const a = record({ dedupeKey: "copy" });
+  const thread = { threadId: ThreadId.make("t"), title: "Title" };
+  const aggregator = new UsageAggregator({
+    timeZone: "UTC",
+    sinceDay: "2026-08-07",
+    untilDay: "2026-08-07",
+    resolution: "hour",
+    sinceTimeMs: a.timestampMs,
+    untilTimeMs: a.timestampMs + 1000,
+    rates,
+    modelFilter: { exclude: [{ model: "hidden" }] },
+    threadFor: indexUsageThreads([{ ...thread, provider: a.provider, sessionId: a.sessionId }]),
+  });
+  for (const r of [
+    a,
+    a,
+    record({ model: "hidden" }),
+    record({ timestampMs: a.timestampMs + 1000 }),
+    record({ timestampMs: a.timestampMs - 1 }),
+    record({ sessionId: "unmapped" }),
+    record({ model: "unknown-model" }),
+  ])
+    aggregator.add(r);
+  const { buckets, duplicatesDropped } = aggregator.finish();
+  expect(duplicatesDropped).toBe(1);
+  expect(buckets).toHaveLength(2);
+  const priced = buckets.find((b) => b.model === a.model);
+  expect(priced?.threads).toHaveLength(2);
+  for (const target of [thread, null]) {
+    expect(priced?.threads).toContainEqual({
+      thread: target,
+      records: 1,
+      totals: a.totals,
+      costUsd: (priced?.costUsd ?? 0) / 2,
+      unpricedRecords: 0,
+    });
+  }
+  expect(buckets.find((b) => b.model === "unknown-model")?.threads).toMatchObject([
+    { thread, records: 1, unpricedRecords: 1, costUsd: 0 },
+  ]);
 });

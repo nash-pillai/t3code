@@ -43,6 +43,7 @@ import type {
   PlanId,
   OrchestrationV2ConversationMessage,
   OrchestrationV2ContextTransfer,
+  ContextHandoffId,
   OrchestrationV2DomainEvent,
   OrchestrationV2OlderSettledCount,
   OrchestrationV2OlderSettledCursor,
@@ -550,6 +551,7 @@ export interface ProjectionRecordFilter {
   /** Only the provider turn whose token usage was updated last. */
   readonly latestProviderTurnUsageOnly?: true;
   readonly runtimeRequestStatuses?: ReadonlyArray<OrchestrationV2RuntimeRequest["status"]>;
+  readonly contextHandoffIds?: ReadonlyArray<ContextHandoffId>;
   readonly contextTransferStatuses?: ReadonlyArray<OrchestrationV2ContextTransfer["status"]>;
   readonly subagentIds?: ReadonlyArray<NodeId>;
   readonly subagentRunIds?: ReadonlyArray<RunId>;
@@ -5595,12 +5597,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             : window === undefined
               ? sql<PayloadRow>`
                 SELECT payload_json FROM orchestration_v2_projection_context_handoffs
-                WHERE thread_id = ${threadId} ORDER BY rowid ASC
+                WHERE thread_id = ${threadId}
+                  ${filter?.contextHandoffIds === undefined ? sql`` : sql`AND context_handoff_id IN (SELECT value FROM json_each(${encodeIdList(filter.contextHandoffIds)}))`}
+                ORDER BY rowid ASC
               `
               : sql<PayloadRow>`
                 -- Megabytes on a long thread, and projectContextHandoffForWire drops them.
                 SELECT json_replace(
-                  json_remove(payload_json, '$.history', '$.delivery.omittedItemIds', '$.delivery.runId'),
+                  json_remove(payload_json, '$.history', '$.delivery.omittedItemIds', '$.delivery.runId', '$.delivery.payload'),
                   '$.delivery.itemIds', json('[]')
                 ) AS payload_json
                 FROM orchestration_v2_projection_context_handoffs AS handoff

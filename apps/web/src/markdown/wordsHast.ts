@@ -73,7 +73,12 @@ export interface WordsHastOptions {
   readonly extensions: MarkdownExtensions;
 }
 
-const CODEX_DIRECTIVES = ["codex-file-citation", "codex-followup", "artifact-template"];
+const CODEX_DIRECTIVES = [
+  "codex-annotation",
+  "codex-file-citation",
+  "codex-followup",
+  "artifact-template",
+];
 
 const RAW_HEADING = /<h[12][\s/>]/i;
 const HEADING = /^h[1-6]$/;
@@ -620,6 +625,11 @@ function codexDirective(node: Element, walk: Walk, inLink: boolean): ElementCont
       ? { type: "element", tagName: "p", properties: {}, children: [value] }
       : value;
   };
+  if (name === "codex-annotation") {
+    return walk.options.extensions.userMessage || walk.options.extensions.inert
+      ? asText()
+      : { type: "text", value: "" };
+  }
   if (name === "codex-file-citation") {
     const citation = resolveCodexFileCitationLink(attributes);
     if (!citation || inLink) return asText();

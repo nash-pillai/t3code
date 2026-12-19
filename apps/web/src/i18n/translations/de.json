@@ -23491,5 +23491,144 @@
   "020d18c320e5dd3f": "Nach unten",
   "f706aecb14cff5d5": ["Eingabe: ", ["tokens"], ", ", ["cached"], " im Cache"],
   "4dfea773d58f15a8": ["Eingabe: ", ["tokens"]],
-  "a9de1f058a7e1f55": ["Ausgabe: ", ["tokens"]]
+  "a9de1f058a7e1f55": ["Ausgabe: ", ["tokens"]],
+  "cf5ce5e384a3ac3e": "Switch thread",
+  "766a4376c8f6d7ea": "Originating thread",
+  "c215fa9f81700590": "Open originating thread",
+  "21a392236b8f4581": "This thread",
+  "5e5a5147050d8d7d": "Memory sources",
+  "00e7c8e024457243": "Schedule for later…",
+  "0cecb6b2d7276556": "Could not open the menu.",
+  "d633cf5aec5f805c": "Choose a future date and time.",
+  "f430f178efc8ad5c": "Prompt scheduled",
+  "1a84ec1f302546ea": "Schedule prompt",
+  "211983b96f0be1c0": "Send this prompt once in this thread at the time you choose.",
+  "fc9666353e259340": "Send this prompt once in a new thread at the time you choose.",
+  "e2b441ad9528436d": "Open a saved thread to stash a prompt there",
+  "d465ea08853c0762": [
+    "Choose Codex threads for ",
+    [
+      "project"
+    ]
+  ],
+  "78c2a48ae33b0919": "Could not load Codex threads.",
+  "48be1a91b97c1c84": "Loading Codex threads…",
+  "c200725c2f0abb7c": "Use default project import",
+  "7d5e182467672d61": "Extensions",
+  "fe3d32735526a095": [
+    "Could not open ",
+    [
+      "name"
+    ]
+  ],
+  "c22c6a20316ceaa5": [
+    "Could not enable ",
+    [
+      "name"
+    ]
+  ],
+  "adc0e52c71e765bd": [
+    "Could not disable ",
+    [
+      "name"
+    ]
+  ],
+  "61eb4b3061c7057d": [
+    "Removed ",
+    [
+      "name"
+    ]
+  ],
+  "bba3252b2b943b5d": [
+    "Could not remove ",
+    [
+      "name"
+    ]
+  ],
+  "69b182015e610ba8": "Extensions can read or change pages according to their permissions. They run in every desktop browser profile except Incognito.",
+  "3a4294152588d407": "Add extension",
+  "c4f16adb23ecb0cf": "From a browser on this computer…",
+  "580a00b52ec5a824": "From the Chrome Web Store…",
+  "2e2d8880065f5a95": [
+    "Options for ",
+    [
+      "name"
+    ]
+  ],
+  "795f6b613f378165": "Remove",
+  "3d21e9115ddf0a35": [
+    "Added ",
+    [
+      "name"
+    ]
+  ],
+  "d2434ba2225f7d50": "Add from a browser",
+  "1313bccc9927f241": "Copy an extension from another browser on this computer. If it needs an account, sign in again inside T3 Code.",
+  "299d10cfee69f978": "Looking for browsers…",
+  "c834d60bb61f5e25": "No extensions found in local Chromium browsers.",
+  "d858378fad8c208f": "Add from the Chrome Web Store",
+  "e9da34d39fb0e799": "Paste the Chrome Web Store link or extension ID. Compatibility depends on which Chrome APIs the extension uses.",
+  "c6b901112b22da03": "Link or extension ID",
+  "45036a849e382d3e": "Composer: Stash to Thread",
+  "b29973e2016d5208": "Composer: Attach Files",
+  "8dbb84072a9b276c": "Composer: Cycle Speed",
+  "7631250dc81c5da7": "Thread: Snooze",
+  "2ca34c1c298d51df": "Thread: Rename",
+  "b58739212fb2ee45": "Thread: Archive",
+  "f7574559e60a1c0c": "Thread: Delete",
+  "08185ecfe61a4394": "Could not read Codex Desktop schedule",
+  "f8a9991a67a2b224": "Select an automation.toml file with a daily, weekly, or interval schedule.",
+  "2b33b3cf11085a3e": "Choose a destination thread",
+  "535778b944e42b56": "Import the original Codex thread first or select its replacement.",
+  "63e0c59ea9f7708c": "Import Codex schedule",
+  "28802448438c2f76": "Run once if missed",
+  "26cf8e06b2faa672": "browser Chrome Web Store add-on password manager",
+  "ec862d197fafa23c": "Credits",
+  "51b7a4502718bb66": "Unlimited",
+  "8161701b6f260490": "Aufschlüsselung nach Modell",
+  "35af45c2c7d2a7e0": "Nutzung nach Thread",
+  "0899e92869f142b6": "Token insgesamt",
+  "4c6b83214c472b2a": "Geschätzte API-Kosten",
+  "298ff7a5cf4e2568": "Nicht verfügbar",
+  "d2091a056da3ce58": "Teilschätzung",
+  "32641800c2effc61": "Nicht zugeordnet",
+  "25971e402fcc1858": "Eingabe",
+  "7ea263c6ab5847e8": "Eingabe aus dem Cache",
+  "dcdd052a4b37a041": "Ausgabe",
+  "fb867a955795eff8": "Keine Nutzung in diesem Zeitraum",
+  "cbdc84a671d0765f": "Die Eingabe enthält Schreibvorgänge im Cache. Lesevorgänge aus dem Cache werden separat gezählt.",
+  "a52611d835119f51": "Gib eine Zeit ein, z. B. „tomorrow 3pm“.",
+  "2b730ae33c2af58c": "tomorrow 3pm, in 2 hours, fri at 11",
+  "af4e6240103dd18f": "Nichts zu planen",
+  "ee309376ecfa5452": "Versuche „tomorrow 3pm“, „in 45 hours“ oder „friday at 11“.",
+  "de6843f189deb731": "Gib zuerst einen Prompt ein. Prompts mit Anhängen, Kontext oder einer Antwort können nicht geplant werden.",
+  "199a1132de21154f": "Composer: Für später planen",
+  "15f3038a15e74822": "Diese Uhrzeit existiert in deiner Zeitzone nicht.",
+  "20532a6d890a1e58": "Gib eine Zeit ein, z. B. „tomorrow 3pm“ oder „in 2 hours“.",
+  "0d104455d845eab9": "In den Verlauf des Anbieters eingefügt",
+  "eeb63ed55a109a86": "Mit der Benutzereingabe gesendet",
+  "ae5c594130a957ab": "Zustellung unbestätigt",
+  "bc3f83b031e1496e": "Übergabe fehlgeschlagen",
+  "3313efe815277717": "Übergabe ersetzt",
+  "7f0011b63bf80d10": "Übergabe nicht zugestellt",
+  "f16d2dea36aa02ff": "Übergabedetails nicht verfügbar",
+  "b6178a724ee65bec": [
+    "Enthalten: ",
+    [
+      "included"
+    ],
+    " · Ausgelassen: ",
+    [
+      "omitted"
+    ]
+  ],
+  "b02bcfa6efac2ea9": "Rekonstruktion kopieren",
+  "dd7725626ea7c8ee": "Übergabeinhalt kopieren",
+  "15780a430de0584d": "Übergabedetails werden geladen…",
+  "d77a893b73eab4b5": "Aus der gespeicherten Auswahl rekonstruiert. Der ursprüngliche Inhalt wurde nicht aufgezeichnet.",
+  "1b67a70838deb247": "Für diese Übergabe sind nur Zustellmetadaten verfügbar.",
+  "f66773e8f8474143": "Benutzer",
+  "623416c4536e2f21": "Assistent",
+  "3d345bc71634f77b": "Übergabekopf",
+  "1ef8b8025992765d": "Benutzereingabe"
 }

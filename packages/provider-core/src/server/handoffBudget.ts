@@ -204,7 +204,7 @@ export function historyResponseItems(
   context: string,
 ) {
   return [
-    { type: "message", role: "user", content: [{ type: "input_text", text: context }] },
+    { type: "message", role: "user" as const, content: [{ type: "input_text", text: context }] },
     ...messages.map((message) => ({
       type: "message",
       role: message.role,

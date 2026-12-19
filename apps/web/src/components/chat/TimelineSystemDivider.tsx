@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 
+import { ChevronRightIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
@@ -13,6 +14,13 @@ export function TimelineSystemDivider(props: {
   readonly wrapDetail?: boolean;
   readonly actionLabel?: string;
   readonly onAction?: () => void;
+  readonly disclosure?:
+    | {
+        readonly expanded: boolean;
+        readonly controls: string;
+        readonly toggle: () => void;
+      }
+    | undefined;
 }) {
   const Icon = props.icon;
   const content = (
@@ -23,8 +31,27 @@ export function TimelineSystemDivider(props: {
           props.wrapDetail && "shrink-0 whitespace-nowrap",
         )}
       >
-        {Icon ? <Icon className="size-3 shrink-0 self-center" /> : null}
-        {props.label}
+        {props.disclosure === undefined ? (
+          <>
+            {Icon ? <Icon className="size-3 shrink-0 self-center" /> : null}
+            {props.label}
+          </>
+        ) : (
+          <button
+            type="button"
+            aria-expanded={props.disclosure.expanded}
+            aria-controls={props.disclosure.controls}
+            onClick={props.disclosure.toggle}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <ChevronRightIcon
+              aria-hidden
+              className={cn("size-3 shrink-0", props.disclosure.expanded && "rotate-90")}
+            />
+            {Icon ? <Icon className="size-3 shrink-0" /> : null}
+            {props.label}
+          </button>
+        )}
       </span>
       {props.detail ? (
         <span

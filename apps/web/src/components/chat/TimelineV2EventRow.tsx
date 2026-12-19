@@ -73,6 +73,7 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
       environmentId={ctx.activeThreadEnvironmentId}
       item={item}
       resourceSummary={row.resourceSummary}
+      guestView={ctx.turnItemSource !== undefined}
       runs={ctx.runs}
       onOpenThread={ctx.onOpenThread}
       onRetryWorkspacePreparation={

@@ -6,7 +6,12 @@ import {
   type ProviderOptionSelection,
   type ServerProviderModel,
 } from "@t3tools/contracts";
-import { getComposerProviderState, getComposerReasoningStep } from "./composerProviderState";
+import {
+  getComposerProviderState,
+  getComposerReasoningStep,
+  getComposerSpeedStep,
+} from "./composerProviderState";
+import { readPromptUltrathink } from "./TraitsPicker";
 
 const PROVIDER: ProviderDriverKind = ProviderDriverKind.make("codex");
 const MODEL = "test-model";
@@ -189,5 +194,63 @@ describe("getComposerReasoningStep", () => {
         modelOptions: selections(["contextWindow", "1m"], ["reasoningEffort", to]),
       });
     }
+  });
+});
+
+describe("getComposerSpeedStep", () => {
+  it("wraps the available speed tiers without changing other options", () => {
+    const tiers = [
+      { id: "default", label: "Standard", isDefault: true },
+      { id: "priority", label: "Fast" },
+      { id: "ultrafast", label: "Ultrafast" },
+    ];
+    const instanceId = ProviderInstanceId.make("codex");
+    const base = {
+      provider: PROVIDER,
+      instanceId,
+      model: MODEL,
+    };
+    for (const [count, from, to] of [
+      [3, "default", "priority"],
+      [3, "priority", "ultrafast"],
+      [3, "ultrafast", "default"],
+      [2, "priority", "default"],
+    ] as const) {
+      expect(
+        getComposerSpeedStep({
+          ...base,
+          models: modelWith([selectDescriptor("serviceTier", tiers.slice(0, count))]),
+          modelOptions: selections(["reasoningEffort", "high"], ["serviceTier", from]),
+        }),
+      ).toEqual(selections(["reasoningEffort", "high"], ["serviceTier", to]));
+    }
+
+    const models = modelWith([selectDescriptor("serviceTier", tiers)]);
+    expect(
+      getComposerSpeedStep({
+        ...base,
+        models,
+        modelOptions: undefined,
+        reportedModelSelection: {
+          instanceId,
+          model: MODEL,
+          options: selections(["serviceTier", "priority"]),
+        },
+      }),
+    ).toEqual(selections(["serviceTier", "ultrafast"]));
+    expect(
+      getComposerSpeedStep({
+        ...base,
+        models: modelWith([selectDescriptor("serviceTier", tiers.slice(0, 1))]),
+        modelOptions: undefined,
+      }),
+    ).toBeNull();
+    expect(
+      getComposerSpeedStep({
+        ...base,
+        models: modelWith([booleanDescriptor("fastMode")]),
+        modelOptions: selections(["fastMode", true]),
+      }),
+    ).toEqual(selections(["fastMode", false]));
   });
 });

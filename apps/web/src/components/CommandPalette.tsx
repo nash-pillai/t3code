@@ -336,6 +336,8 @@ function openIntentView(
         addonIcon: <PaletteIcon className={ADDON_ICON_CLASS} />,
         groups: [{ value: "themes", label: resolve(msg("Change theme")), items: [] }],
       };
+    case "submenu":
+      return intent.view;
     case "search":
     case "change-workspace-folder":
     case undefined:
@@ -371,7 +373,11 @@ export function CommandPalette({ children }: { children: ReactNode }) {
             eventDetails.cancel();
             return;
           }
-          if (!open && eventDetails.reason === "escape-key" && state.mode !== "command") {
+          if (
+            !open &&
+            eventDetails.reason === "escape-key" &&
+            (state.mode === "files" || state.mode === "content")
+          ) {
             eventDetails.cancel();
             dispatchCommandPalette({ _tag: "BackToCommand" });
             return;
@@ -421,7 +427,9 @@ function CommandPaletteDialog(props: {
           ? gt`File picker`
           : props.mode === "content"
             ? gt`Search project contents`
-            : gt`Command palette`
+            : props.mode === "threads"
+              ? gt`Switch thread`
+              : gt`Command palette`
       }
       className={cn("overflow-hidden", props.mode === "content" && "h-105")}
       data-command-palette="true"
@@ -429,6 +437,8 @@ function CommandPaletteDialog(props: {
       data-testid="command-palette"
       finalFocus={() => {
         if (restoreWorkspaceFocusFromPalette()) return false;
+        const rename = document.querySelector<HTMLInputElement>("[data-thread-rename-input]");
+        if (rename) return rename;
         const returnFocus = getCommandPaletteReturnFocus();
         if (returnFocus === false) return false;
         const composer = composerHandleRef?.current;
@@ -448,7 +458,8 @@ function CommandPaletteDialog(props: {
         <ProjectContentSearchDialog onOpenChange={props.setOpen} />
       ) : (
         <OpenCommandPaletteDialog
-          key={props.session}
+          key={`${props.mode}:${props.session}`}
+          threadsOnly={props.mode === "threads"}
           openIntent={props.openIntent}
           setOpen={props.setOpen}
           openChildSearch={props.openChildSearch}
@@ -460,6 +471,7 @@ function CommandPaletteDialog(props: {
 }
 
 function OpenCommandPaletteDialog(props: {
+  readonly threadsOnly: boolean;
   readonly openIntent: CommandPaletteOpenIntent | null;
   readonly setOpen: (open: boolean) => void;
   readonly openChildSearch: (
@@ -507,14 +519,14 @@ function OpenCommandPaletteDialog(props: {
   const [searchState, dispatchSearch] = useReducer(reduceCommandPaletteSearchState, null, () => {
     const view = props.initialContext ? null : openIntentView(props.openIntent, messages);
     return view
-      ? { query: "", views: [{ view, parentQuery: "" }] }
+      ? { query: view.initialQuery ?? "", views: [{ view, parentQuery: "" }] }
       : createCommandPaletteSearchState(initialSearch.query);
   });
   const { query, views: viewStack } = searchState;
   const viewGeneration = useRef(0);
   const setQuery = (query: string) => dispatchSearch({ type: "query", query });
   const deferredQuery = useDeferredValue(query);
-  const isActionsOnly = deferredQuery.startsWith(">");
+  const isActionsOnly = !props.threadsOnly && deferredQuery.startsWith(">");
   const [highlightedItemValue, setHighlightedItemValue] = useState<string | null>(null);
   const [interactedSearchQuery, setInteractedSearchQuery] = useState<string | null>(null);
   const resultListRef = useRef<LegendListRef | null>(null);
@@ -890,7 +902,10 @@ function OpenCommandPaletteDialog(props: {
         )
       : "";
   const canBrowsePaths =
-    browseEnvironmentId !== null && !isRemoteProjectRepositoryStep && newProjectFlow === null;
+    !props.threadsOnly &&
+    browseEnvironmentId !== null &&
+    !isRemoteProjectRepositoryStep &&
+    newProjectFlow === null;
   const browsePath = getFilesystemBrowsePath(query, browseEnvironmentPlatform, canBrowsePaths);
   const isBrowsing = browsePath.isBrowsing;
   const browseDirectoryPath = browsePath.directoryPath;
@@ -2127,7 +2142,10 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  const rootGroups = buildRootGroups({ actionItems, recentThreadItems }, messages);
+  const rootGroups = buildRootGroups(
+    { actionItems: props.threadsOnly ? [] : actionItems, recentThreadItems },
+    messages,
+  );
   const sourceSelectionViewValue =
     addProjectEnvironmentId === null ? null : `sources:${addProjectEnvironmentId}`;
   const activeGroups =
@@ -2166,7 +2184,8 @@ function OpenCommandPaletteDialog(props: {
       activeGroups,
       query: deferredQuery,
       isInSubmenu: currentView !== null,
-      ...(deferredQuery.trim().length > 0
+      threadsOnly: props.threadsOnly,
+      ...(!props.threadsOnly && deferredQuery.trim().length > 0
         ? {
             allOptions: {
               rootGroups,
@@ -2174,8 +2193,8 @@ function OpenCommandPaletteDialog(props: {
             },
           }
         : {}),
-      projectSearchItems: projectSearchItems,
-      settingsSearchItems,
+      projectSearchItems: props.threadsOnly ? [] : projectSearchItems,
+      settingsSearchItems: props.threadsOnly ? [] : settingsSearchItems,
       threadSearchItems:
         isLinkedThreadSearch && linkedThreadSearch?.linkedThreads
           ? buildLinkedThreadActionItems(
@@ -2981,8 +3000,9 @@ function OpenCommandPaletteDialog(props: {
   const autoHighlightsFirstRow =
     !isBrowsing && !isRemoteProjectCloneFlow && newProjectFlow === null;
 
-  const inputPlaceholder =
-    workspaceFolder !== null
+  const inputPlaceholder = props.threadsOnly
+    ? gt`Search threads`
+    : workspaceFolder !== null
       ? gt`Choose a workspace folder`
       : newProjectFlow !== null
         ? gt`Project name`
@@ -3553,7 +3573,7 @@ function OpenCommandPaletteDialog(props: {
   return (
     <CommandPaletteContent
       key={`${viewStack.length}-${browseGeneration}-${isBrowsing}-${newProjectFlow ? "new-project" : (addProjectCloneFlow?.step ?? "none")}`}
-      aria-label={gt`Command palette`}
+      aria-label={props.threadsOnly ? gt`Switch thread` : gt`Command palette`}
       autoHighlight={autoHighlightsFirstRow ? "always" : false}
       footerActionLabel={footerActionLabel}
       footerTrailing={footerTrailing}

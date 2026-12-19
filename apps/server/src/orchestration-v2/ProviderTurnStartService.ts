@@ -3087,20 +3087,24 @@ export const layer: Layer.Layer<
               const nativeThreadId = targetThread.nativeThreadRef?.nativeId;
               yield* Effect.forEach(
                 [
-                  delivery.delivered,
-                  ...(sideChatContext === "" ||
-                  sideChatHandoff === undefined ||
-                  nativeThreadId == null
+                  delivery.delivered(context, requestText),
+                  ...(sideChatContext === "" || sideChatHandoff === undefined
                     ? []
                     : [
                         persistHandoff({
                           ...sideChatHandoff,
                           toProviderThreadId: targetThread.id,
                           delivery: {
-                            nativeThreadId,
+                            nativeThreadId: nativeThreadId ?? null,
                             status: "inline" as const,
                             runId: run.id,
                             itemIds: [],
+                            payload: {
+                              mode: "inline" as const,
+                              ...delivery.counts,
+                              context,
+                              userPrompt: requestText,
+                            },
                           },
                         }),
                       ]),

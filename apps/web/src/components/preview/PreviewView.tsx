@@ -78,6 +78,7 @@ import { closePreviewSession } from "./closePreviewSession";
 import { openPreviewSession } from "./openPreviewSession";
 import { showPreviewPopup } from "./showPreviewPopup";
 import { PreviewChromeRow } from "./PreviewChromeRow";
+import { PreviewExtensionButtons } from "./PreviewExtensionButtons";
 import { PreviewEmptyState } from "./PreviewEmptyState";
 import { PreviewMoreMenu, type PreviewMoreMenuActions } from "./PreviewMoreMenu";
 import { commitBrowserViewportChange } from "~/browser/browserViewportActions";
@@ -1045,6 +1046,11 @@ export function PreviewView({
             >
               <span className="truncate">{activeProfileName}</span>
             </SharedTooltipTrigger>
+          ) : null
+        }
+        extensionActions={
+          !isServerTab && previewBridge ? (
+            <PreviewExtensionButtons tabWebContentsId={desktopOverlay?.webContentsId ?? null} />
           ) : null
         }
         trailingActions={

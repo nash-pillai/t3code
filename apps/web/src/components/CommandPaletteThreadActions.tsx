@@ -16,6 +16,7 @@ import {
   MessageSquareIcon,
   MessageSquarePlusIcon,
   MonitorUpIcon,
+  PencilIcon,
   PinIcon,
   PinOffIcon,
   RefreshCwIcon,
@@ -25,6 +26,8 @@ import {
   Trash2Icon,
 } from "lucide-react";
 
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { dispatchMenuAction } from "../shortcuts/dispatcher";
 import { useThreadActionMenu } from "../hooks/useThreadActionMenu";
 import {
   ADDON_ICON_CLASS,
@@ -49,6 +52,7 @@ const ICONS: Record<string, LucideIcon> = {
   "message-square": MessageSquareIcon,
   "message-square-plus": MessageSquarePlusIcon,
   "monitor-up": MonitorUpIcon,
+  pencil: PencilIcon,
   pin: PinIcon,
   "pin-off": PinOffIcon,
   "refresh-cw": RefreshCwIcon,
@@ -58,64 +62,73 @@ const ICONS: Record<string, LucideIcon> = {
   trash: Trash2Icon,
 };
 
-// The palette has its own rows for these, and no inline title editor for rename.
-const SKIPPED: ReadonlySet<ThreadActionMenuId> = new Set(["rename", "project-settings"]);
+// The palette has a dedicated project settings row.
+const SKIPPED: ReadonlySet<ThreadActionMenuId> = new Set(["project-settings"]);
 
 const SEARCH_TERMS: Partial<Record<ThreadActionMenuId, ReadonlyArray<string>>> = {
   popout: ["popout", "pop out", "detach", "window", "new window", "main window"],
 };
+
+export function buildThreadActionPaletteItem(
+  item: ContextMenuItem<ThreadActionMenuId>,
+  run: (id: ThreadActionMenuId) => Promise<void>,
+): CommandPaletteActionItem | CommandPaletteSubmenuItem | null {
+  if (SKIPPED.has(item.id)) return null;
+  const Icon = item.icon ? ICONS[item.icon] : undefined;
+  const shared = {
+    value: `thread-action:${item.id}`,
+    searchTerms: [...(SEARCH_TERMS[item.id] ?? [])],
+    title: item.label,
+    icon: Icon ? <Icon className={ITEM_ICON_CLASS} /> : null,
+    ...(item.detail ? { description: item.detail } : {}),
+    ...(item.disabled ? { disabled: true } : {}),
+  };
+  if (item.children) {
+    // Palette search lists children directly, so they inherit the parent's disabled state.
+    const children = item.children.flatMap(
+      (child) =>
+        buildThreadActionPaletteItem(item.disabled ? { ...child, disabled: true } : child, run) ??
+        [],
+    );
+    if (children.length === 0) return null;
+    return {
+      ...shared,
+      kind: "submenu",
+      addonIcon: Icon ? <Icon className={ADDON_ICON_CLASS} /> : null,
+      groups: [{ value: shared.value, label: item.label, items: children }],
+    };
+  }
+  const shortcutCommand = THREAD_ACTION_SHORTCUTS[item.id];
+  return {
+    ...shared,
+    kind: "action",
+    ...(shortcutCommand ? { shortcutCommand } : {}),
+    ...(item.checked !== undefined ? { checked: item.checked } : {}),
+    ...(item.checked
+      ? {
+          titleTrailingContent: (
+            <CheckIcon className="ms-auto size-4 shrink-0 text-muted-foreground/70" />
+          ),
+        }
+      : {}),
+    run: () => run(item.id),
+  };
+}
 
 /** The open thread's menu actions (settle, pin, snooze, archive...) as palette rows. */
 export function useCommandPaletteThreadActions(input: {
   readonly threadRef: ScopedThreadRef | null;
   readonly projectCwd: string | null;
 }): Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> {
-  const { readMenu } = useThreadActionMenu({ ...input, canShareWithGuest: false });
+  const { readMenu } = useThreadActionMenu({
+    ...input,
+    canShareWithGuest: false,
+    onStartRename: () => {
+      if (input.threadRef) {
+        dispatchMenuAction(`thread.rename:${scopedThreadKey(input.threadRef)}`);
+      }
+    },
+  });
   const menu = readMenu();
-  if (!menu) return [];
-
-  const toPaletteItem = (
-    item: ContextMenuItem<ThreadActionMenuId>,
-  ): CommandPaletteActionItem | CommandPaletteSubmenuItem | null => {
-    if (SKIPPED.has(item.id)) return null;
-    const Icon = item.icon ? ICONS[item.icon] : undefined;
-    const shared = {
-      value: `thread-action:${item.id}`,
-      searchTerms: [...(SEARCH_TERMS[item.id] ?? [])],
-      title: item.label,
-      icon: Icon ? <Icon className={ITEM_ICON_CLASS} /> : null,
-      ...(item.detail ? { description: item.detail } : {}),
-      ...(item.disabled ? { disabled: true } : {}),
-    };
-    if (item.children) {
-      // Palette search lists children directly, so they inherit the parent's disabled state.
-      const children = item.children.flatMap(
-        (child) => toPaletteItem(item.disabled ? { ...child, disabled: true } : child) ?? [],
-      );
-      if (children.length === 0) return null;
-      return {
-        ...shared,
-        kind: "submenu",
-        addonIcon: Icon ? <Icon className={ADDON_ICON_CLASS} /> : null,
-        groups: [{ value: shared.value, label: item.label, items: children }],
-      };
-    }
-    const shortcutCommand = THREAD_ACTION_SHORTCUTS[item.id];
-    return {
-      ...shared,
-      kind: "action",
-      ...(shortcutCommand ? { shortcutCommand } : {}),
-      ...(item.checked !== undefined ? { checked: item.checked } : {}),
-      ...(item.checked
-        ? {
-            titleTrailingContent: (
-              <CheckIcon className="ms-auto size-4 shrink-0 text-muted-foreground/70" />
-            ),
-          }
-        : {}),
-      run: () => menu.run(item.id),
-    };
-  };
-
-  return menu.items.flatMap((item) => toPaletteItem(item) ?? []);
+  return menu?.items.flatMap((item) => buildThreadActionPaletteItem(item, menu.run) ?? []) ?? [];
 }

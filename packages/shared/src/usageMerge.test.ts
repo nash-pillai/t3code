@@ -2,6 +2,7 @@ import {
   USAGE_CONTRACT_VERSION,
   USAGE_MERGE_COMPATIBLE_SINCE,
   type EnvironmentId,
+  ThreadId,
   type UsageBucket,
   type UsageDay,
   type UsageProviderKind,
@@ -363,4 +364,40 @@ describe("mergeUsage", () => {
       }
     });
   });
+});
+
+it("rolls up per-host threads after source deduplication and accounts for legacy buckets", () => {
+  const thread = { threadId: ThreadId.make("same"), title: "Test" };
+  const { totals, costUsd, records, unpricedRecords } = bucket();
+  const part = {
+    thread,
+    totals: { ...totals, reasoningTokens: 20 },
+    costUsd,
+    records,
+    unpricedRecords,
+  };
+  const first = bucket({ totals: part.totals, threads: [part] });
+  const second = { ...first, model: "another" };
+  const host = { provider: "claude" as const, hostId: "one", homePath: "/one" };
+  const environments = [
+    environment("a", summary([first, second], [host])),
+    environment("b", summary([first, second], [host])),
+    environment("c", summary([first, bucket({ model: "legacy" })], [{ ...host, hostId: "two" }])),
+  ];
+  const merged = mergeUsage(environments, USAGE_CONTRACT_VERSION, true);
+  const rows = merged.threads ?? [];
+  expect(rows).toHaveLength(3);
+  expect(rows.find((r) => r.target?.environmentId === "a")).toMatchObject({
+    inputTokens: 220,
+    cachedInputTokens: 2000,
+    outputTokens: 100,
+    totalTokens: 2320,
+    costUsd: 20,
+  });
+  expect(rows.find((r) => r.target?.environmentId === "a")?.models.size).toBe(2);
+  expect(rows.find((r) => r.target?.environmentId === "c")?.totalTokens).toBe(1160);
+  expect(rows.find((r) => r.target === null)?.totalTokens).toBe(1160);
+  expect(rows.reduce((n, r) => n + r.totalTokens, 0)).toBe(merged.totalTokens);
+  expect(rows.reduce((n, r) => n + r.costUsd, 0)).toBe(merged.costUsd);
+  expect(mergeUsage(environments, USAGE_CONTRACT_VERSION).threads).toBeUndefined();
 });

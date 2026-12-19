@@ -1,4 +1,8 @@
 import {
+  getDescriptorStringValue,
+  selectableProviderOptionChoices,
+} from "@t3tools/client-runtime/model-traits";
+import {
   type ModelCapabilities,
   type ModelSelection,
   type ProviderDriverKind,
@@ -20,6 +24,7 @@ import type { DraftId } from "../../composerDraftStore";
 import { getProviderModelCapabilities, keepsUnavailableModelOptions } from "../../providerModels";
 import {
   getReasoningTraitStep,
+  getTraitsSectionVisibility,
   type PromptUltrathink,
   type TraitsSelectionInput,
 } from "./TraitsPicker";
@@ -132,6 +137,48 @@ export function getComposerProviderState(input: ComposerProviderStateInput): Com
         }
       : {}),
   };
+}
+
+export function getComposerSpeedStep(
+  input: ComposerProviderStateInput & {
+    instanceId: ProviderInstanceId;
+    reportedModelSelection?: ModelSelection | null | undefined;
+  },
+): ReadonlyArray<ProviderOptionSelection> | null {
+  const { selections } = resolveComposerOptionSelections(
+    input.models,
+    input.model,
+    input.provider,
+    input.modelOptions,
+    input.includePlanAgent,
+  );
+  const traits = getTraitsSectionVisibility({ ...input, modelOptions: selections });
+  if (traits.modelIsUnavailable) return null;
+
+  const tier = traits.selectDescriptors.find((descriptor) => descriptor.id === "serviceTier");
+  if (tier) {
+    const choices = selectableProviderOptionChoices(tier);
+    if (choices.length < 2) return null;
+    const current = getDescriptorStringValue(
+      tier,
+      { instanceId: input.instanceId, model: input.model, options: selections ?? [] },
+      input.reportedModelSelection,
+    );
+    const index = choices.findIndex((choice) => choice.id === current);
+    const next = choices[(index + 1) % choices.length];
+    if (!next) return null;
+    return [
+      ...(selections ?? []).filter((option) => option.id !== tier.id),
+      { id: tier.id, value: next.id },
+    ];
+  }
+
+  const fastMode = traits.fastModeDescriptor;
+  if (!fastMode) return null;
+  return [
+    ...(selections ?? []).filter((option) => option.id !== fastMode.id),
+    { id: fastMode.id, value: fastMode.currentValue !== true },
+  ];
 }
 
 /** The caret stays on the same character when stepping strips a typed Ultrathink prefix. */

@@ -271,6 +271,41 @@ describe("pools", () => {
     expect(accounts[0]?.limits.windows[0]?.usedPercent).toBe(55);
   });
 
+  it("uses the freshest reported Codex balance even when a newer host omits it", () => {
+    const snapshot = (checkedAt: string, usedPercent: number, purchasedCredits?: string) =>
+      provider({
+        auth: { status: "authenticated", email: "same@example.com", workspaceId: "pro" },
+        usageLimits: {
+          checkedAt,
+          windows: [{ ...window, usedPercent }],
+          ...(purchasedCredits !== undefined ? { purchasedCredits } : {}),
+        },
+      });
+    const older = snapshot(checkedAt, 40, "1200.5");
+    const zero = snapshot("2026-09-03T11:30:00.000Z", 55, "0");
+    const newest = snapshot("2026-09-03T11:45:00.000Z", 62);
+    for (const [reports, purchasedCredits] of [
+      [[older, newest], "1200.5"],
+      [[newest, zero, older], "0"],
+      [[older, zero, newest], "0"],
+    ] as const) {
+      const accounts = collectLimitAccounts(
+        new Map(
+          reports.map((report, index) => [
+            EnvironmentId.make(`env-${index}`),
+            { ...laptop, serverConfig: { providers: [report] } },
+          ]),
+        ),
+      );
+      expect(accounts).toHaveLength(1);
+      expect(accounts[0]?.limits).toMatchObject({
+        checkedAt: newest.usageLimits?.checkedAt,
+        windows: [{ ...window, usedPercent: 62 }],
+        purchasedCredits,
+      });
+    }
+  });
+
   it("merges OpenCode Go limits from machines with the same API key", () => {
     const go = provider({
       driver: ProviderDriverKind.make("opencode"),

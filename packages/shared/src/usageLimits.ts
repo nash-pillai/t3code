@@ -358,6 +358,7 @@ export function collectHttpQuotaSources(presentations: Parameters<typeof collect
 export function collectLimitAccounts(presentations: LimitPresentations): readonly LimitAccount[] {
   const accounts = new Map<string, LimitAccount>();
   const creditSources = new Map<string, LimitAccount>();
+  const purchasedCreditSources = new Map<string, ServerProviderUsageLimits>();
   const hubRedeems = new Map<string, LimitAccount>();
   const planSources = new Map<string, LimitAccount>();
   const merge = (key: string, next: LimitAccount) => {
@@ -377,6 +378,14 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
         Date.parse(next.limits.checkedAt) > Date.parse(previousCredit.limits.checkedAt))
     ) {
       creditSources.set(key, next);
+    }
+    const previousPurchasedCredits = purchasedCreditSources.get(key);
+    if (
+      next.limits.purchasedCredits !== undefined &&
+      (!previousPurchasedCredits ||
+        Date.parse(next.limits.checkedAt) > Date.parse(previousPurchasedCredits.checkedAt))
+    ) {
+      purchasedCreditSources.set(key, next.limits);
     }
     const previousPlan = planSources.get(key);
     if (
@@ -401,6 +410,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
     ];
     const winner = fresher ? next : previous;
     const creditSource = creditSources.get(key);
+    const purchasedCredits = purchasedCreditSources.get(key)?.purchasedCredits;
     // A hub e-mail names the account better than the driver's default instance name.
     const hubEmail = [previous, next].some(
       (account) => account.environments.length === 0 && account.email,
@@ -422,6 +432,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
         (creditSource ? creditSource.redeem : (winner.redeem ?? previous.redeem ?? next.redeem)),
       limits: {
         ...winner.limits,
+        ...(purchasedCredits !== undefined ? { purchasedCredits } : {}),
         ...(creditSource?.limits.resetCredits
           ? { resetCredits: creditSource.limits.resetCredits }
           : { resetCredits: undefined }),

@@ -1,15 +1,18 @@
+import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../test/render";
-import { openCommandPalette } from "../commandPaletteBus";
+import { openCommandPalette, openCommandPaletteSubmenu } from "../commandPaletteBus";
 import { useCommandPaletteStore } from "../commandPaletteStore";
 import { LAST_USED_PROJECT_STORAGE_KEY } from "../hooks/useHandleNewThread";
 import { removeLocalStorageItem } from "../hooks/useLocalStorage";
+import { installCommandPaletteCommands } from "../shortcuts/commandPaletteCommands";
 import { makeThreadFixture } from "../test-fixtures";
 import type { Project, Thread } from "../types";
 import { CommandPalette } from "./CommandPalette";
+import { buildThreadActionPaletteItem } from "./CommandPaletteThreadActions";
 
 const entities = vi.hoisted(() => ({
   projects: [] as ReadonlyArray<Project>,
@@ -74,6 +77,74 @@ function makeProject(title: string): Project {
 }
 
 describe("CommandPalette open intents", () => {
+  it("opens the snooze submenu directly and runs the selected preset", async () => {
+    setup();
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+    const run = vi.fn(async () => undefined);
+    const snooze = buildThreadActionPaletteItem(
+      {
+        id: "snooze",
+        label: "Snooze",
+        icon: "clock",
+        children: [
+          { id: "snooze:tomorrow", label: "Tomorrow" },
+          { id: "snooze:custom", label: "Custom…" },
+        ],
+      },
+      run,
+    );
+    if (snooze?.kind !== "submenu") throw new Error("Expected a snooze submenu");
+    openCommandPaletteSubmenu(snooze);
+
+    await expect.element(page.getByPlaceholder("Search...")).toHaveFocus();
+    await expect.element(page.getByRole("option", { name: "Tomorrow" })).toBeVisible();
+    await expect.element(page.getByRole("option", { name: "Custom…" })).toBeVisible();
+    expect(run).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await vi.waitFor(() => expect(run).toHaveBeenCalledExactlyOnceWith("snooze:tomorrow"));
+  });
+
+  it("switches threads from a dedicated shortcut and closes with Escape", async () => {
+    const project = makeProject("Acme");
+    const thread = makeThreadFixture({
+      id: ThreadId.make("acme-thread"),
+      environmentId: project.environmentId,
+      projectId: project.id,
+      title: "Acme thread",
+    });
+    setup({ projects: [project], threads: [thread] });
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    await using screen = await render(<CommandPalette>{null}</CommandPalette>, { router: "/" });
+    const keybindings = compileResolvedKeybindingsConfig([
+      { key: "mod+k", command: "commandPalette.toggle" },
+      { key: "mod+alt+k", command: "threadPicker.toggle" },
+    ]);
+    using commands = new DisposableStack();
+    commands.defer(
+      installCommandPaletteCommands(screen.router!, { keybindings: () => keybindings }),
+    );
+
+    const shortcut = "{Control>}{Alt>}k{/Alt}{/Control}";
+    await userEvent.keyboard(shortcut);
+    const input = page.getByPlaceholder("Search threads");
+    await expect.element(input).toHaveFocus();
+    await expect.element(page.getByRole("option", { name: /^Acme thread/ })).toBeVisible();
+
+    await input.fill("Acme");
+    await expect.element(page.getByRole("option", { name: /^Acme thread/ })).toBeVisible();
+    expect(page.getByRole("option").all()).toHaveLength(1);
+
+    await userEvent.keyboard("{Escape}");
+    expect(useCommandPaletteStore.getState()).toMatchObject({ open: false, mode: "threads" });
+
+    await userEvent.keyboard(shortcut);
+    await input.fill("Acme thread");
+    await expect.element(page.getByRole("option", { name: /^Acme thread/ })).toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => screen.router!.state.location.pathname).toBe("/local/acme-thread");
+  });
+
   it("opens a searched project's latest listed thread, not a newer subagent, delegated task, or parked thread", async () => {
     const environmentId = EnvironmentId.make("local");
     const projectId = ProjectId.make("acme");

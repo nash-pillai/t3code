@@ -28,3 +28,12 @@ export const AssistantCitation = Schema.Struct({
   Schema.makeFilter((citation) => citation.end > citation.start && citation.text.trim().length > 0),
 );
 export type AssistantCitation = typeof AssistantCitation.Type;
+
+export const CodexResponseAnnotation = Schema.Struct({
+  id: Schema.optional(Schema.String),
+  index: Schema.Number,
+  citation: AssistantCitation,
+  // Some imports start after the quoted message. Open that response in place.
+  source: Schema.optional(Schema.String),
+});
+export type CodexResponseAnnotation = typeof CodexResponseAnnotation.Type;

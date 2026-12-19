@@ -108,6 +108,39 @@ const isPotentiallyTrustworthy = (rawUrl: string): boolean => {
   }
 };
 
+const requestHeaderCompatibility = new WeakMap<Session, boolean>();
+
+/** Electron gives its session request hooks precedence over extension request filtering. */
+export const setRequestHeaderCompatibility = (
+  session: Session,
+  platform: NodeJS.Platform,
+  enabled: boolean,
+): void => {
+  if (requestHeaderCompatibility.get(session) === enabled) return;
+  if (!enabled) {
+    session.webRequest.onBeforeSendHeaders(null);
+    requestHeaderCompatibility.set(session, false);
+    return;
+  }
+  const clientHints = lowEntropyClientHints(process.versions.chrome, platform);
+  session.webRequest.onBeforeSendHeaders(
+    { urls: ["http://*/*", "https://*/*"] },
+    ({ url, resourceType, requestHeaders }, callback) => {
+      let next = requestHeaders;
+      // Electron omits these hints on navigations; some sites compare them across requests.
+      if (
+        (resourceType === "mainFrame" || resourceType === "subFrame") &&
+        !Object.keys(requestHeaders).some((name) => name.toLowerCase() === "sec-ch-ua") &&
+        isPotentiallyTrustworthy(url)
+      ) {
+        next = { ...next, ...clientHints };
+      }
+      callback(next === requestHeaders ? {} : { requestHeaders: next });
+    },
+  );
+  requestHeaderCompatibility.set(session, true);
+};
+
 const MAX_PROMPT_URL_LENGTH = 300;
 
 const truncateForPrompt = (text: string): string =>
@@ -926,20 +959,7 @@ ${{ url: truncateForPrompt(url) }}`),
               return ALLOWED_PREVIEW_PERMISSIONS.has(permission);
             },
           );
-          const clientHints = lowEntropyClientHints(process.versions.chrome, platform);
-          // Electron adds client hints to subresources only; sites that compare them across a session reject navigations without them.
-          browserSession.webRequest.onBeforeSendHeaders(
-            { urls: ["http://*/*", "https://*/*"] },
-            ({ url, resourceType, requestHeaders }, callback) => {
-              callback(
-                (resourceType === "mainFrame" || resourceType === "subFrame") &&
-                  !Object.keys(requestHeaders).some((name) => name.toLowerCase() === "sec-ch-ua") &&
-                  isPotentiallyTrustworthy(url)
-                  ? { requestHeaders: { ...requestHeaders, ...clientHints } }
-                  : {},
-              );
-            },
-          );
+          setRequestHeaderCompatibility(browserSession, platform, true);
           return browserSession;
         },
         catch: (cause) =>

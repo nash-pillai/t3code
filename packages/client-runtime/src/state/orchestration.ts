@@ -84,6 +84,12 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
     });
   };
   return {
+    codexResponseAnnotations: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:orchestration:codex-response-annotations",
+      tag: ORCHESTRATION_V2_WS_METHODS.getCodexResponseAnnotations,
+      staleTimeMs: 60_000,
+      idleTtlMs: 60_000,
+    }),
     threadTitles: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:thread-titles",
       tag: ORCHESTRATION_V2_WS_METHODS.getThreadTitles,

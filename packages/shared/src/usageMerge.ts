@@ -1,6 +1,8 @@
 import {
   USAGE_MERGE_COMPATIBLE_SINCE,
   type EnvironmentId,
+  type ThreadId,
+  type UsageThreadPart,
   type UsageBucket,
   type UsageProviderKind,
   type UsageSource,
@@ -86,7 +88,84 @@ export interface UsageContractMismatch {
   readonly contractVersion: number;
 }
 
+interface ThreadAmounts {
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  costUsd: number;
+  records: number;
+  unpricedRecords: number;
+}
+export type ThreadModelTotals = ThreadAmounts & Pick<UsageBucket, "provider" | "model">;
+export interface UsageThreadTotals extends ThreadAmounts {
+  readonly target: {
+    environmentId: EnvironmentId;
+    label: string;
+    threadId: ThreadId;
+    title: string;
+  } | null;
+  readonly models: ReadonlyMap<string, ThreadModelTotals>;
+}
+
+function emptyAmounts(): ThreadAmounts {
+  return {
+    inputTokens: 0,
+    cachedInputTokens: 0,
+    outputTokens: 0,
+    totalTokens: 0,
+    costUsd: 0,
+    records: 0,
+    unpricedRecords: 0,
+  };
+}
+
+function addPart(row: ThreadAmounts, part: UsageThreadPart) {
+  row.inputTokens += part.totals.uncachedInputTokens + part.totals.cacheCreationTokens;
+  row.cachedInputTokens += part.totals.cachedInputTokens;
+  row.outputTokens += part.totals.outputTokens;
+  row.totalTokens += bucketTokens(part);
+  row.costUsd += part.costUsd;
+  row.records += part.records;
+  row.unpricedRecords += part.unpricedRecords;
+}
+
+type ThreadAccumulator = Map<
+  string,
+  UsageThreadTotals & { models: Map<string, ThreadModelTotals> }
+>;
+
+function addThreadBucket(
+  rows: ThreadAccumulator,
+  { environmentId, label }: EnvironmentUsage,
+  bucket: UsageBucket,
+) {
+  // Older servers only return the parent bucket. Keep those tokens in the same totals.
+  const parts = bucket.threads?.length ? bucket.threads : [{ ...bucket, thread: null }];
+  for (const part of parts) {
+    const key = part.thread
+      ? JSON.stringify([environmentId, part.thread.threadId])
+      : "unattributed";
+    const row = rows.get(key) ?? {
+      ...emptyAmounts(),
+      target: part.thread ? { environmentId, label, ...part.thread } : null,
+      models: new Map<string, ThreadModelTotals>(),
+    };
+    const modelKey = bucket.provider + " " + bucket.model;
+    const model = row.models.get(modelKey) ?? {
+      ...emptyAmounts(),
+      provider: bucket.provider,
+      model: bucket.model,
+    };
+    addPart(row, part);
+    addPart(model, part);
+    row.models.set(modelKey, model);
+    rows.set(key, row);
+  }
+}
+
 export interface MergedUsage {
+  readonly threads?: readonly UsageThreadTotals[];
   readonly costUsd: number;
   readonly uncachedInputTokens: number;
   readonly cachedInputTokens: number;
@@ -285,7 +364,7 @@ function ownedContribution(
   };
 }
 
-function bucketTokens(bucket: UsageBucket): number {
+function bucketTokens(bucket: Pick<UsageBucket, "totals">): number {
   // reasoningTokens is a subset of outputTokens and must not be added again.
   return (
     bucket.totals.uncachedInputTokens +
@@ -329,7 +408,9 @@ const EMPTY_MERGED: MergedUsage = {
 export function mergeUsage(
   environments: readonly EnvironmentUsage[],
   expectedContractVersion: number,
+  includeThreads = false,
 ): MergedUsage {
+  const threads: ThreadAccumulator | undefined = includeThreads ? new Map() : undefined;
   if (environments.length === 0) return EMPTY_MERGED;
 
   const current: EnvironmentUsage[] = [];
@@ -437,6 +518,7 @@ export function mergeUsage(
     }
 
     for (const bucket of buckets) {
+      if (threads) addThreadBucket(threads, environment, bucket);
       const tokens = bucketTokens(bucket);
 
       costUsd += bucket.costUsd;
@@ -617,6 +699,7 @@ export function mergeUsage(
       ...speedCost,
       standard: Math.max(0, costUsd - speedCost.fast - speedCost.ultrafast),
     },
+    ...(threads ? { threads: [...threads.values()] } : {}),
     duplicateSources: duplicates,
     contributingEnvironments,
     contractMismatches,

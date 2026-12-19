@@ -1,3 +1,4 @@
+import { CodexResponseAnnotation } from "./assistantCitations.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import { withCompactShellWire } from "./orchestrationV2ShellWire.ts";
@@ -1414,6 +1415,30 @@ export const OrchestrationV2HistoricalMessage = Schema.Struct({
 });
 export type OrchestrationV2HistoricalMessage = typeof OrchestrationV2HistoricalMessage.Type;
 
+const HandoffPayloadCounts = {
+  includedItems: NonNegativeInt,
+  omittedItems: NonNegativeInt,
+};
+export const OrchestrationV2HandoffPayload = Schema.Union([
+  Schema.Struct({
+    ...HandoffPayloadCounts,
+    mode: Schema.Literal("injected"),
+    items: Schema.Array(
+      Schema.Struct({
+        role: Schema.Literals(["user", "assistant"]),
+        text: Schema.String,
+      }),
+    ),
+  }),
+  Schema.Struct({
+    ...HandoffPayloadCounts,
+    mode: Schema.Literal("inline"),
+    context: Schema.String,
+    userPrompt: Schema.optional(Schema.String),
+  }),
+]);
+export type OrchestrationV2HandoffPayload = typeof OrchestrationV2HandoffPayload.Type;
+
 export const OrchestrationV2ContextHandoff = Schema.Struct({
   id: ContextHandoffId,
   transferId: Schema.optional(Schema.NullOr(ContextTransferId)),
@@ -1445,11 +1470,12 @@ export const OrchestrationV2ContextHandoff = Schema.Struct({
   ),
   delivery: Schema.optional(
     Schema.Struct({
-      nativeThreadId: Schema.String,
+      nativeThreadId: Schema.NullOr(Schema.String),
       status: Schema.Literals(["pending", "injected", "inline"]),
       runId: Schema.optional(RunId),
       itemIds: Schema.Array(TurnItemId),
       omittedItemIds: Schema.optional(Schema.Array(TurnItemId)),
+      payload: Schema.optional(OrchestrationV2HandoffPayload),
     }),
   ),
   detailInTurnItem: Schema.optional(Schema.Literal(true)),
@@ -4573,6 +4599,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getArchivedShellSnapshot: "orchestration.getArchivedShellSnapshot",
   getThreadFamily: "orchestration.getThreadFamily",
   getThreadTitles: "orchestration.getThreadTitles",
+  getCodexResponseAnnotations: "orchestration.getCodexResponseAnnotations",
   getThreadLinkMetadata: "orchestration.getThreadLinkMetadata",
   getWorktreeThreadIds: "orchestration.getWorktreeThreadIds",
   getOlderSettledThreads: "orchestration.getOlderSettledThreads",
@@ -5263,8 +5290,23 @@ export const OrchestrationV2GetTurnItemInput = Schema.Struct({
 });
 export type OrchestrationV2GetTurnItemInput = typeof OrchestrationV2GetTurnItemInput.Type;
 
+export const OrchestrationV2HandoffDetail = Schema.Struct({
+  status: Schema.Literals([
+    "undelivered",
+    "unconfirmed",
+    "failed",
+    "superseded",
+    "injected",
+    "inline",
+  ]),
+  fidelity: Schema.Literals(["recorded", "reconstructed", "metadata"]),
+  payload: Schema.optional(OrchestrationV2HandoffPayload),
+});
+export type OrchestrationV2HandoffDetail = typeof OrchestrationV2HandoffDetail.Type;
+
 export const OrchestrationV2GetTurnItemResult = Schema.Struct({
   item: Schema.NullOr(OrchestrationV2TurnItem),
+  handoff: Schema.optional(OrchestrationV2HandoffDetail),
 });
 export type OrchestrationV2GetTurnItemResult = typeof OrchestrationV2GetTurnItemResult.Type;
 
@@ -5398,6 +5440,10 @@ export const OrchestrationV2RpcSchemas = {
   getThreadTitles: {
     input: OrchestrationV2GetThreadTitlesInput,
     output: OrchestrationV2ThreadTitles,
+  },
+  getCodexResponseAnnotations: {
+    input: Schema.Struct({ threadId: ThreadId, messageId: MessageId }),
+    output: Schema.Array(CodexResponseAnnotation),
   },
   getThreadLinkMetadata: {
     input: OrchestrationV2GetThreadTitlesInput,

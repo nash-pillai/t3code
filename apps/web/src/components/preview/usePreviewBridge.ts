@@ -146,6 +146,7 @@ export function projectDesktopState(state: DesktopPreviewTabState): DesktopPrevi
   const navOrigin = state.navStatus.kind === "Idle" ? null : originOf(state.navStatus.url);
   return {
     hasWebContents: state.webContentsId !== null,
+    webContentsId: state.webContentsId,
     navStatus: projectDesktopNavStatus(state.navStatus),
     canGoBack: state.canGoBack,
     canGoForward: state.canGoForward,

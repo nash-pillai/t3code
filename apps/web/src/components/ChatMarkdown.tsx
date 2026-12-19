@@ -1285,7 +1285,8 @@ function MarkdownCode({
   const { cwd, imageBaseDir, inlineCodeFileLinkMetaByText, fileLinkChip } = use(
     ChatMarkdownRendererContext,
   );
-  if (node?.properties?.dataInlineCode != null) {
+  const inLink = use(MarkdownLinkContext);
+  if (node?.properties?.dataInlineCode != null && !inLink) {
     const codeText = nodeToPlainText(children);
     const fileLinkMeta =
       inlineCodeFileLinkMetaByText.get(codeText.trim()) ??

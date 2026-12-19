@@ -2236,6 +2236,19 @@ code {
   display: inline;
 }
 
+.chat-markdown-file-link[data-authored-label] {
+  display: inline;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font: inherit;
+  color: var(--info-foreground);
+}
+
+.chat-markdown-file-link[data-authored-label]:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+
 /* File links and context chips own their color and focus ring. */
 .chat-markdown a:not(.chat-markdown-file-link, :has([data-slot="context-chip-label"])) {
   color: var(--info-foreground);

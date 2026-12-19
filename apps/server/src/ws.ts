@@ -46,6 +46,7 @@ import {
   AuthAccessStreamError,
   type AuthAccessStreamEvent,
   AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
   AuthTerminalOperateScope,
   AuthProvidersManageScope,
   type AuthEnvironmentScope,
@@ -285,6 +286,8 @@ import { mutateProjectWithClone } from "./project/ProjectMutation.ts";
 import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
+import { resolveCodexResponseAnnotations } from "./project/CodexResponseAnnotations.ts";
+import { readCodexHandoff } from "./project/CodexHandoffTranscript.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
@@ -2753,7 +2756,49 @@ export const layerWsRpc = (
         [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: (input) =>
           nativeChildWork.getNativeChildWork(input),
         [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: (input) =>
-          threadManagement.getTurnItem(input).pipe(
+          Effect.gen(function* () {
+            const result = yield* threadManagement.getTurnItem(input);
+            const { handoff, item } = result;
+            if (
+              item?.type !== "handoff" ||
+              handoff?.fidelity !== "reconstructed" ||
+              handoff.payload?.mode !== "injected"
+            )
+              return result;
+            const payload = handoff.payload;
+            const exact = yield* Effect.gen(function* () {
+              const records = yield* threadManagement.getThreadRecords(
+                input.threadId,
+                ["contextHandoffs"],
+                { contextHandoffIds: [item.contextHandoffId] },
+              );
+              const saved = records.contextHandoffs[0];
+              const nativeId = saved?.delivery?.nativeThreadId;
+              if (records.thread.deletedAt !== null || !saved || !nativeId) return;
+              const { providerThreads } = yield* threadManagement.getThreadRecords(
+                input.threadId,
+                ["providerThreads"],
+                { providerThreadIds: [saved.toProviderThreadId] },
+              );
+              const provider = providerThreads.find(
+                (entry) =>
+                  entry.id === saved.toProviderThreadId &&
+                  entry.appThreadId === input.threadId &&
+                  entry.driver === "codex" &&
+                  entry.nativeThreadRef?.nativeId === nativeId,
+              );
+              if (!provider) return;
+              return yield* readCodexHandoff({
+                provider,
+                settings: yield* serverSettings.getSettings,
+                codexHome: hostEnvironment.CODEX_HOME,
+                payload,
+              });
+            }).pipe(Effect.orElseSucceed(() => undefined));
+            return exact
+              ? { item, handoff: { ...handoff, fidelity: "recorded" as const, payload: exact } }
+              : result;
+          }).pipe(
             Effect.mapError(
               (cause) =>
                 new OrchestrationV2GetThreadProjectionError({
@@ -2825,6 +2870,27 @@ export const layerWsRpc = (
               ...(input.compactIds === true ? { idTable: true as const } : {}),
             })),
           ),
+        [ORCHESTRATION_V2_WS_METHODS.getCodexResponseAnnotations]: Effect.fn(
+          "ws.getCodexResponseAnnotations",
+        )(
+          function* ({ threadId, messageId }: { threadId: ThreadId; messageId: MessageId }) {
+            const records = yield* threadManagement.getThreadRecords(
+              threadId,
+              ["providerThreads", "turnItems"],
+              { turnItemTypes: ["assistant_message"] },
+            );
+            if (records.thread.deletedAt !== null) return [];
+            return yield* resolveCodexResponseAnnotations({
+              ...records,
+              threadId,
+              messageId,
+              environmentId: yield* serverEnvironment.getEnvironmentId,
+              settings: yield* serverSettings.getSettings,
+              codexHome: hostEnvironment.CODEX_HOME,
+            });
+          },
+          Effect.orElseSucceed(() => []),
+        ),
         [ORCHESTRATION_V2_WS_METHODS.getThreadLinkMetadata]: (input) =>
           threadManagement.getThreadLinkMetadata(input.threadIds).pipe(
             Effect.mapError(
@@ -3733,7 +3799,12 @@ export const layerWsRpc = (
           processResourceMonitor.readHistory(input),
         [WS_METHODS.serverGetResourceTelemetryHistory]: (input) =>
           resourceTelemetry.readHistory(input),
-        [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
+        [WS_METHODS.serverGetUsageSummary]: (input) =>
+          usage.readSummary(
+            input.includeThreads && !currentSession.scopes.includes(AuthOrchestrationReadScope)
+              ? { ...input, includeThreads: false }
+              : input,
+          ),
         [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,
         [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
@@ -4071,7 +4142,29 @@ export const layerWsRpc = (
           ).pipe(Effect.andThen(taskFolders.layoutCommands(input.projectId))),
         [WS_METHODS.attachmentsCreateUploadUrl]: (input) => issueAttachmentUploadUrl(input),
         [WS_METHODS.attachmentsDelete]: (input) => deletePendingAttachment(input.attachmentId),
-        [WS_METHODS.agentSessionsScan]: () => agentSessionScanner.scan,
+        [WS_METHODS.agentSessionsScan]: (input) =>
+          input.codexSessionsFor === undefined
+            ? agentSessionScanner.scan
+            : authorizeEffect(
+                AuthOrchestrationOperateScope,
+                agentSessionScanner.recentThreads(input.codexSessionsFor, [], {}).pipe(
+                  Stream.filter((outcome) => outcome._tag === "Importable"),
+                  Stream.map(({ thread }) => ({
+                    providerInstanceId: thread.providerInstanceId,
+                    providerSessionId: thread.providerSessionId,
+                    title: thread.title,
+                    updatedAt: thread.updatedAt,
+                  })),
+                  Stream.runCollect,
+                  Effect.flatMap((codexSessions) =>
+                    Effect.map(DateTime.now, (now) => ({
+                      candidates: [],
+                      scannedAt: DateTime.formatIso(now),
+                      codexSessions,
+                    })),
+                  ),
+                ),
+              ),
         [WS_METHODS.agentSessionsImport]: (input) =>
           agentSessionImporter.importRecentAgentThreads(input),
         [WS_METHODS.assetsCreateUrl]:

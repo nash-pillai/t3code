@@ -12,6 +12,7 @@ import {
 } from "@t3tools/contracts";
 import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
 import { T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
+import { UsageThreadBreakdown } from "./UsageThreadBreakdown";
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -120,6 +121,14 @@ function isUsageMetric(value: string | null | undefined): value is UsageMetric {
   return METRIC_OPTIONS.some((option) => option.value === value);
 }
 
+// Keep both inputs stable while the selected time range is unchanged.
+function makeSelection(
+  days: UsagePagePreferences["windowDays"],
+  window = makeWindow(days, undefined, days === 1 ? "hour" : "day"),
+) {
+  return { days, window, withThreads: { ...window, includeThreads: true } };
+}
+
 function isUsageWindowDays(value: number): value is UsagePagePreferences["windowDays"] {
   return WINDOW_OPTIONS.some((option) => option.days === value);
 }
@@ -198,14 +207,9 @@ export function UsagePage() {
     });
     return shortcut ? gt`${{ label: m(option.label) }} (${{ shortcut }})` : m(option.label);
   };
-  const [windowSelection, setWindowSelection] = useState(() => ({
-    days: preferences.windowDays,
-    window: makeWindow(
-      preferences.windowDays,
-      undefined,
-      preferences.windowDays === 1 ? "hour" : "day",
-    ),
-  }));
+  const [windowSelection, setWindowSelection] = useState(() =>
+    makeSelection(preferences.windowDays),
+  );
   const metric = preferences.metric;
   const showingLimits = metric === "limits";
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -216,7 +220,10 @@ export function UsagePage() {
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(null);
   const hiddenProviders = new Set(preferences.hiddenProviders);
-  const { days: windowDays, window } = windowSelection;
+  const [breakdown, setBreakdown] = useState<"model" | "time" | "thread">("model");
+  const { days: windowDays, window: baseWindow } = windowSelection;
+  const includeThreads = breakdown === "thread" && !showingLimits;
+  const window = includeThreads ? windowSelection.withThreads : baseWindow;
   const isPast24Hours = windowDays === 1;
   const {
     merged: answeredUsage,
@@ -260,10 +267,7 @@ export function UsagePage() {
   const selectWindow = (days: number) => {
     if (!isUsageWindowDays(days)) return;
     updatePreferences({ windowDays: days });
-    setWindowSelection({
-      days,
-      window: makeWindow(days, undefined, days === 1 ? "hour" : "day"),
-    });
+    setWindowSelection(makeSelection(days));
   };
   const selectMetric = (nextMetric: UsageMetric) => {
     if (nextMetric === "limits") setLimitsNow(Date.now());
@@ -344,14 +348,16 @@ export function UsagePage() {
       nextWindow.sinceTime !== window.sinceTime ||
       nextWindow.untilTime !== window.untilTime
     ) {
-      setWindowSelection({ days: windowDays, window: nextWindow });
+      setWindowSelection(makeSelection(windowDays, nextWindow));
     }
     refreshingRef.current = true;
     setIsRefreshing(true);
-    void refresh(nextWindow).finally(() => {
-      refreshingRef.current = false;
-      setIsRefreshing(false);
-    });
+    void refresh(includeThreads ? { ...nextWindow, includeThreads: true } : nextWindow).finally(
+      () => {
+        refreshingRef.current = false;
+        setIsRefreshing(false);
+      },
+    );
   };
   const connectedLimitsEnvironments = environmentIdsKey(
     [...presentations]
@@ -574,6 +580,8 @@ export function UsagePage() {
               </div>
             ) : (
               <UsageOverview
+                breakdown={breakdown}
+                setBreakdown={setBreakdown}
                 merged={merged}
                 shownWindow={shownWindow}
                 hour12={hour12}
@@ -622,6 +630,8 @@ export function UsagePage() {
 }
 
 function UsageOverview({
+  breakdown,
+  setBreakdown,
   merged,
   shownWindow,
   hour12,
@@ -636,6 +646,8 @@ function UsageOverview({
   onSelectModel,
 }: {
   readonly merged: MergedUsage;
+  readonly breakdown: "model" | "time" | "thread";
+  readonly setBreakdown: (value: "model" | "time" | "thread") => void;
   readonly shownWindow: UsageSummaryInput;
   readonly hour12: boolean;
   readonly days: readonly string[];
@@ -651,7 +663,7 @@ function UsageOverview({
   const gt = useGT();
   const locale = useLocale();
   const m = useMessages();
-  const [breakdown, setBreakdown] = useState<"model" | "time">("model");
+
   const shownHourly = shownWindow.resolution === "hour";
   const loading = usageLoading(showingKept, selectedEnvironments, refreshingUsage, hiddenProviders);
   // Copy the primitive; JSX reads of loading.partial would merge all derivations into one compiler cache
@@ -924,12 +936,13 @@ function UsageOverview({
             value={[breakdown]}
             onValueChange={(next) => {
               const value = next[0];
-              if (value === "model" || value === "time") setBreakdown(value);
+              if (value === "model" || value === "time" || value === "thread") setBreakdown(value);
             }}
           >
             {(
               [
                 { value: "model", label: gt`Model` },
+                { value: "thread", label: gt`Thread` },
                 { value: "time", label: shownHourly ? gt`Hour` : gt`Day` },
               ] as const
             ).map((option) => (
@@ -940,7 +953,9 @@ function UsageOverview({
           </ToggleGroup>
         </div>
 
-        {breakdown === "model" ? (
+        {breakdown === "thread" ? (
+          <UsageThreadBreakdown key={metric} metric={metric} rows={merged.threads ?? []} />
+        ) : breakdown === "model" ? (
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-right text-xs text-muted-foreground">

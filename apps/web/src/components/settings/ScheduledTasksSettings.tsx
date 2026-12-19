@@ -32,7 +32,6 @@ import type {
   ScheduledTaskThreadMode,
   ScheduledTaskUpsertInput,
   ScheduledTaskWebhookDeliverySummary,
-  ThreadId,
 } from "@t3tools/contracts";
 import {
   DEFAULT_WEBHOOK_PROMPT,
@@ -52,6 +51,7 @@ import {
   MAX_WEBHOOK_FILTERS,
   MIN_SCHEDULED_TASK_INTERVAL_MS,
   ProviderInstanceId,
+  ThreadId,
   resolveEnvironmentMachineKind,
   scheduledTaskThreadMode,
   trimAsciiWhitespace,
@@ -78,12 +78,14 @@ import {
   type EnvironmentPresentation,
 } from "../../state/environments";
 import {
+  readThreadShell,
   useProjects,
   useQuietThreadShell,
   useThreadShell,
   useVisibleThreadShells,
 } from "../../state/entities";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { parseCodexSchedule, type CodexScheduleImport } from "./codexScheduleImport";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
 import { usePaginatedBranches, useThreadSearch } from "../../state/queries";
@@ -153,6 +155,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { NaturalDateTimeInput } from "../NaturalDateTimeInput";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
@@ -423,8 +426,11 @@ export function ScheduledTasksSettings(target: {
   const [editor, setEditor] = useState<{
     environmentId: EnvironmentId;
     task: ScheduledTask | null;
+    codexImport?: CodexScheduleImport | undefined;
+    pendingImports?: ReadonlyArray<CodexScheduleImport> | undefined;
     template?: Partial<DraftState>;
   } | null>(null);
+  const importFile = useRef<HTMLInputElement>(null);
   const openForEdit = (environmentId: EnvironmentId, task: ScheduledTask) => {
     setEditor({ environmentId, task });
   };
@@ -460,6 +466,11 @@ export function ScheduledTasksSettings(target: {
   }
   const navigate = useNavigate({ from: "/settings/scheduled-tasks" });
   const closeEditor = () => {
+    const [codexImport, ...pendingImports] = editor?.pendingImports ?? [];
+    if (codexImport && editor) {
+      setEditor({ ...editor, codexImport, pendingImports });
+      return;
+    }
     setEditor(null);
     if (target.taskId === undefined) return;
     void navigate({
@@ -480,28 +491,80 @@ export function ScheduledTasksSettings(target: {
     permittedEnvironments.find(
       (entry) => entry.environmentId === defaultEnvironment?.environmentId,
     ) ?? permittedEnvironments[0];
+  const openCodexImports = async (files: ReadonlyArray<File>) => {
+    if (!creationEnvironment) return;
+    const imports = new Map<string, CodexScheduleImport>();
+    let rejected = false;
+    for (const file of files) {
+      try {
+        const task = file.size <= 1_048_576 ? parseCodexSchedule(await file.text()) : null;
+        if (task) imports.set(task.id, task);
+        else rejected = true;
+      } catch {
+        rejected = true;
+      }
+    }
+    if (rejected) {
+      toastManager.add({
+        title: gt`Could not read Codex Desktop schedule`,
+        description: gt`Select an automation.toml file with a daily, weekly, or interval schedule.`,
+        type: "error",
+      });
+    }
+    const [codexImport, ...pendingImports] = imports.values();
+    if (codexImport) {
+      setEditor({
+        environmentId: creationEnvironment.environmentId,
+        task: null,
+        codexImport,
+        pendingImports,
+      });
+    }
+  };
   const openCreationTemplate = creationEnvironment
     ? (template: Partial<DraftState>) =>
         setEditor({ environmentId: creationEnvironment.environmentId, task: null, template })
     : undefined;
   return (
     <SettingsPageContainer>
+      <input
+        ref={importFile}
+        type="file"
+        accept=".toml"
+        multiple
+        hidden
+        onChange={(event) => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          event.currentTarget.value = "";
+          if (files.length) void openCodexImports(files);
+        }}
+      />
       <SettingsSection
         {...setting("scheduled-tasks")}
         variant="plain"
         headerAction={
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            disabled={!creationEnvironment}
-            onClick={() =>
-              creationEnvironment &&
-              setEditor({ environmentId: creationEnvironment.environmentId, task: null })
-            }
-          >
-            <PlusIcon className="size-3" />
-            <T>New task</T>
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              disabled={!creationEnvironment}
+              onClick={() => importFile.current?.click()}
+            >
+              <T>Import Codex schedule</T>
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              disabled={!creationEnvironment}
+              onClick={() =>
+                creationEnvironment &&
+                setEditor({ environmentId: creationEnvironment.environmentId, task: null })
+              }
+            >
+              <PlusIcon className="size-3" />
+              <T>New task</T>
+            </Button>
+          </div>
         }
       >
         {scope.kind === "unavailable" ? (
@@ -547,9 +610,10 @@ export function ScheduledTasksSettings(target: {
       </SettingsSection>
       {editor ? (
         <ScheduledTaskEditorDialog
-          key={`${editor.environmentId}:${editor.task?.id ?? "new"}`}
+          key={`${editor.environmentId}:${editor.task?.id ?? editor.codexImport?.id ?? "new"}`}
           initialEnvironmentId={editor.environmentId}
           task={editor.task}
+          codexImport={editor.codexImport}
           template={editor.template}
           onClose={closeEditor}
         />
@@ -1398,11 +1462,13 @@ function WebhookDeliveryMode({ environmentId }: { readonly environmentId: Enviro
 function ScheduledTaskEditorDialog({
   initialEnvironmentId,
   task,
+  codexImport,
   template,
   onClose,
 }: {
   readonly initialEnvironmentId: EnvironmentId;
   readonly task: ScheduledTask | null;
+  readonly codexImport?: CodexScheduleImport | undefined;
   readonly template?: Partial<DraftState> | undefined;
   readonly onClose: () => void;
 }) {
@@ -1421,6 +1487,7 @@ function ScheduledTaskEditorDialog({
         <ScheduledTaskEditorForm
           initialEnvironmentId={initialEnvironmentId}
           task={task}
+          codexImport={codexImport}
           template={template}
           saving={saving}
           onSavingChange={setSaving}
@@ -1590,6 +1657,7 @@ function ScheduledTaskDestination({
 function ScheduledTaskEditorForm({
   initialEnvironmentId,
   task,
+  codexImport,
   template,
   saving,
   onSavingChange: setSaving,
@@ -1597,6 +1665,7 @@ function ScheduledTaskEditorForm({
 }: {
   readonly initialEnvironmentId: EnvironmentId;
   readonly task: ScheduledTask | null;
+  readonly codexImport?: CodexScheduleImport | undefined;
   readonly template?: Partial<DraftState> | undefined;
   readonly saving: boolean;
   readonly onSavingChange: (saving: boolean) => void;
@@ -1605,6 +1674,7 @@ function ScheduledTaskEditorForm({
   const messages = useMessages();
   const locale = useLocale();
   const gt = useGT();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const { scope, connectedEnvironments } = useSettingsScope();
   const [environmentId, setEnvironmentId] = useState(initialEnvironmentId);
   const environment = useEnvironment(environmentId);
@@ -1642,15 +1712,40 @@ function ScheduledTaskEditorForm({
     "webhookTasks",
     messages,
   );
-  const [draft, setDraft] = useState<DraftState>(() =>
-    task
-      ? taskToDraft(task)
-      : {
-          ...EMPTY_DRAFT,
-          ...template,
-          projectId: defaultScheduledTaskProjectId(scopedProjects, scope),
-        },
-  );
+  const [draft, setDraft] = useState<DraftState>(() => {
+    if (task) return taskToDraft(task);
+    const target = codexImport?.targetThreadId;
+    const candidate = target
+      ? providers
+          .filter((provider) => provider.driver === "codex")
+          .map((provider) =>
+            readThreadShell(
+              scopeThreadRef(
+                environmentId,
+                ThreadId.make("import:" + provider.instanceId + ":" + target),
+              ),
+            ),
+          )
+          .filter(
+            (row) => row !== null && scopedProjects.some((project) => project.id === row.projectId),
+          )
+      : [];
+    const bound = candidate.length === 1 ? candidate[0] : undefined;
+    const sourceProject = scopedProjects.find(
+      (project) => project.workspaceRoot === codexImport?.cwd,
+    );
+    return {
+      ...EMPTY_DRAFT,
+      ...template,
+      ...codexImport?.draft,
+      ...(codexImport ? { workspaceMode: "root" } : {}),
+      ...(bound ? { threadId: bound.id, threadMode: "continue" } : {}),
+      projectId:
+        bound?.projectId ??
+        sourceProject?.id ??
+        defaultScheduledTaskProjectId(scopedProjects, scope),
+    };
+  });
   // Pinned first. The chosen project stays listed after it is archived.
   const projects = scopedProjects
     .filter(
@@ -1742,6 +1837,13 @@ function ScheduledTaskEditorForm({
     )
       return;
     const selection = activeSelection;
+    if (codexImport?.targetThreadId && !draft.threadId) {
+      reportFailure(
+        gt`Choose a destination thread`,
+        gt`Import the original Codex thread first or select its replacement.`,
+      );
+      return;
+    }
     if (
       !draft.title.trim() ||
       !draft.prompt.trim() ||
@@ -2360,76 +2462,90 @@ function ScheduledTaskEditorForm({
                 ) : null}
               </div>
             ) : draft.scheduleMode === "once" ? (
-              <div className="flex items-center gap-2">
-                <Label htmlFor="scheduled-task-run-at">
+              <div className="flex items-start gap-2">
+                <Label htmlFor="scheduled-task-run-at" className="mt-1.5">
                   <T context="a date and time">Run on</T>
                 </Label>
-                <Input
-                  type="datetime-local"
+                <NaturalDateTimeInput
                   id="scheduled-task-run-at"
-                  nativeInput
-                  className="w-56"
+                  className="w-72"
                   value={draft.runAt}
-                  onChange={(event) =>
-                    setDraft((current) => ({ ...current, runAt: event.target.value }))
-                  }
+                  timestampFormat={timestampFormat}
+                  onValueChange={(runAt) => setDraft((current) => ({ ...current, runAt }))}
                 />
               </div>
             ) : draft.scheduleMode === "fixed" ? (
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="flex items-center gap-2">
-                  <Label htmlFor="scheduled-task-time">
-                    <T>Run at</T>
+              <>
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-2">
+                    <Label htmlFor="scheduled-task-time">
+                      <T>Run at</T>
+                    </Label>
+                    <Input
+                      type="time"
+                      id="scheduled-task-time"
+                      aria-describedby={
+                        runAtZone === undefined ? undefined : "scheduled-task-time-zone"
+                      }
+                      nativeInput
+                      className="w-32"
+                      value={draft.timeOfDay}
+                      onChange={(event) =>
+                        setDraft((current) => ({ ...current, timeOfDay: event.target.value }))
+                      }
+                    />
+                    {runAtZone === undefined ? null : (
+                      <span id="scheduled-task-time-zone" className="text-xs text-muted-foreground">
+                        {runAtZone}
+                      </span>
+                    )}
+                    <span className="text-xs text-muted-foreground">
+                      <T context="between the run time and the weekday buttons, as in Run at 9:00 on Mon Wed">
+                        on
+                      </T>
+                    </span>
+                  </div>
+                  <ToggleGroup
+                    multiple
+                    variant="outline"
+                    size="sm"
+                    aria-label={gt`Days to run`}
+                    value={[...draft.weekdays].map(String)}
+                    onValueChange={(values) => {
+                      if (values.length === 0) return;
+                      setDraft((current) => ({
+                        ...current,
+                        weekdays: new Set(values.map(Number)),
+                      }));
+                    }}
+                  >
+                    {WEEKDAY_ORDER.map((day) => (
+                      <Toggle
+                        key={day}
+                        value={String(day)}
+                        aria-label={weekdayShortLabel(day, locale)}
+                      >
+                        {messages(WEEKDAY_SHORT[day])}
+                      </Toggle>
+                    ))}
+                  </ToggleGroup>
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                  <Label htmlFor="scheduled-task-missed-run">
+                    <T>Run once if missed</T>
                   </Label>
-                  <Input
-                    type="time"
-                    id="scheduled-task-time"
-                    aria-describedby={
-                      runAtZone === undefined ? undefined : "scheduled-task-time-zone"
-                    }
-                    nativeInput
-                    className="w-32"
-                    value={draft.timeOfDay}
-                    onChange={(event) =>
-                      setDraft((current) => ({ ...current, timeOfDay: event.target.value }))
+                  <Switch
+                    id="scheduled-task-missed-run"
+                    checked={draft.missedRun === "run_once"}
+                    onCheckedChange={(checked) =>
+                      setDraft((current) => ({
+                        ...current,
+                        missedRun: checked ? "run_once" : "skip",
+                      }))
                     }
                   />
-                  {runAtZone === undefined ? null : (
-                    <span id="scheduled-task-time-zone" className="text-xs text-muted-foreground">
-                      {runAtZone}
-                    </span>
-                  )}
-                  <span className="text-xs text-muted-foreground">
-                    <T context="between the run time and the weekday buttons, as in Run at 9:00 on Mon Wed">
-                      on
-                    </T>
-                  </span>
                 </div>
-                <ToggleGroup
-                  multiple
-                  variant="outline"
-                  size="sm"
-                  aria-label={gt`Days to run`}
-                  value={[...draft.weekdays].map(String)}
-                  onValueChange={(values) => {
-                    if (values.length === 0) return;
-                    setDraft((current) => ({
-                      ...current,
-                      weekdays: new Set(values.map(Number)),
-                    }));
-                  }}
-                >
-                  {WEEKDAY_ORDER.map((day) => (
-                    <Toggle
-                      key={day}
-                      value={String(day)}
-                      aria-label={weekdayShortLabel(day, locale)}
-                    >
-                      {messages(WEEKDAY_SHORT[day])}
-                    </Toggle>
-                  ))}
-                </ToggleGroup>
-              </div>
+              </>
             ) : (
               <div className="flex items-center gap-2">
                 <Label htmlFor="scheduled-task-interval">

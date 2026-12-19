@@ -1,5 +1,8 @@
 import type {
   OrchestrationV2ContextHandoff,
+  OrchestrationV2HandoffDetail,
+  OrchestrationV2HandoffPayload,
+  OrchestrationV2HistoricalMessage,
   OrchestrationV2ProviderThread,
   RunId,
 } from "@t3tools/contracts";
@@ -9,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
   historyCost,
+  historyResponseItems,
   renderHistory,
   selectHistory,
 } from "@t3tools/provider-core/server/handoffBudget";
@@ -18,6 +22,27 @@ const SLASH_COMMAND = /^\s*\/[^\s/]+(?:\s|$)/u;
 // agy runs a known command found anywhere in the prompt, so a word joiner keeps quoted ones inert.
 const QUOTED_SLASH_COMMAND = /(?<=^|\s)\/(?=[^\s/]+(?:\s|$))/gu;
 const quoteSlashCommands = (text: string) => text.replace(QUOTED_SLASH_COMMAND, "/\u2060");
+const retainHistoricalMessage = (message: OrchestrationV2HistoricalMessage) => ({
+  ...message,
+  text: quoteSlashCommands(message.text),
+});
+
+const injectedItems = (
+  messages: ReadonlyArray<OrchestrationV2HistoricalMessage>,
+  context: string,
+) =>
+  historyResponseItems(messages, context).map(({ role, content }) => ({
+    role,
+    text: content[0]!.text,
+  }));
+
+const noDelivery = {
+  context: "",
+  counts: { includedItems: 0, omittedItems: 0 },
+  delivered: (_context: string, _userPrompt: string) => Effect.void,
+  unsent: Effect.void,
+  inlineHandoffs: [],
+};
 
 /** Providers only run a native command that opens the prompt, so its turn defers inline context to the next one. */
 export const isSlashCommandMessage = (message: {
@@ -51,7 +76,7 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
         handoff.delivery.status === "pending",
     );
     if (pending.length === 0 || (input.deferInline && input.inject === undefined))
-      return { context: "", delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
+      return noDelivery;
     const budget = typeof input.budget === "number" ? input.budget : yield* input.budget;
     let coverage = pending
       .map(
@@ -74,7 +99,7 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
         seen.add(message.itemId);
         return true;
       })
-      .map((message) => ({ ...message, text: quoteSlashCommands(message.text) }));
+      .map(retainHistoricalMessage);
     const oldContext = quoteSlashCommands(
       pending
         .filter((handoff) => handoff.history === undefined)
@@ -93,23 +118,27 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       budget,
     });
     if (historyCost(selected.messages, selected.context) > budget) {
-      if (input.deferInline)
-        return { context: "", delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
+      if (input.deferInline) return noDelivery;
       return yield* new ContextHandoffBudgetError();
     }
     const omittedItemIds = new Set(selected.omittedItemIds);
-    const persist = (status: "pending" | "injected" | "inline") =>
+    const counts = { includedItems: selected.messages.length, omittedItems: selected.omittedItems };
+    const persist = (
+      status: "pending" | "injected" | "inline",
+      payload?: OrchestrationV2HandoffPayload,
+    ) =>
       Effect.forEach(
         pending,
         (handoff) =>
           input.persist({
             ...handoff,
-            ...(nativeThreadId === undefined
+            ...(nativeThreadId === undefined && status === "pending"
               ? {}
               : {
                   delivery: {
-                    nativeThreadId,
+                    nativeThreadId: nativeThreadId ?? null,
                     status,
+                    ...(payload === undefined ? {} : { payload }),
                     ...(input.runId === undefined ? {} : { runId: input.runId }),
                     omittedItemIds: [
                       ...(handoff.history?.omittedItemIds ?? []),
@@ -145,8 +174,12 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
         context: selected.context,
       });
       if (injected) {
-        yield* persist("injected");
-        return { context: "", delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
+        yield* persist("injected", {
+          mode: "injected",
+          ...counts,
+          items: injectedItems(selected.messages, selected.context),
+        });
+        return noDelivery;
       }
     } else {
       yield* persist("pending");
@@ -154,11 +187,13 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
     if (input.deferInline) {
       // Compaction cannot carry inline transcripts; retain for the next turn if native injection is unsupported.
       yield* Effect.forEach(pending, input.persist, { discard: true });
-      return { context: "", delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
+      return noDelivery;
     }
     return {
       context: renderHistory(selected.messages, selected.context),
-      delivered: persist("inline"),
+      counts,
+      delivered: (context: string, userPrompt: string) =>
+        persist("inline", { mode: "inline", ...counts, context, userPrompt }),
       unsent: Effect.forEach(pending, input.persist, { discard: true }),
       inlineHandoffs: pending,
     };
@@ -172,4 +207,48 @@ export class ContextHandoffDeliveryUncertainError extends Schema.TaggedError<Con
   override get message() {
     return "Historical context delivery is uncertain; replace the native thread before retrying.";
   }
+}
+
+/** Older records keep the selection IDs, but lack the final header and any combined handoffs. */
+export function describeHandoffDelivery(
+  handoff: OrchestrationV2ContextHandoff | undefined,
+  rowFailed: boolean,
+): OrchestrationV2HandoffDetail {
+  const delivery = handoff?.delivery;
+  if (delivery?.status === "pending") return { status: "unconfirmed", fidelity: "metadata" };
+  if (delivery === undefined) {
+    const status =
+      rowFailed || handoff?.status === "failed"
+        ? "failed"
+        : handoff?.status === "superseded"
+          ? "superseded"
+          : "undelivered";
+    return { status, fidelity: "metadata" };
+  }
+  const status = delivery.status;
+  if (delivery.payload) return { status, fidelity: "recorded", payload: delivery.payload };
+  const history = handoff?.history;
+  if (handoff === undefined || history === undefined) return { status, fidelity: "metadata" };
+
+  const byId = new Map(history.messages.map((message) => [message.itemId, message]));
+  const messages = delivery.itemIds.flatMap((id) => {
+    const message = byId.get(id);
+    return message === undefined ? [] : [retainHistoricalMessage(message)];
+  });
+  if (messages.length !== delivery.itemIds.length) return { status, fidelity: "metadata" };
+  const omittedIds = new Set(delivery.omittedItemIds);
+  const counts = {
+    includedItems: messages.length,
+    omittedItems:
+      history.omittedItems + history.messages.filter(({ itemId }) => omittedIds.has(itemId)).length,
+  };
+  const header = `Context handoff (${handoff.strategy === "fork_delta_summary" ? "merge_back / fork_delta_summary" : handoff.strategy}):\n${history.coverage}`;
+  return {
+    status,
+    fidelity: "reconstructed",
+    payload:
+      status === "injected"
+        ? { ...counts, mode: "injected", items: injectedItems(messages, header) }
+        : { ...counts, mode: "inline", context: renderHistory(messages, header) },
+  };
 }

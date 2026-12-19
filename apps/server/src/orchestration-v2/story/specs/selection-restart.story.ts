@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderAdapterProtocolError } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
 
 import { Provider, Story, Thread } from "../Story.ts";
@@ -79,14 +80,14 @@ describe("Spec: Selection Restart & Account Switches", () => {
     );
   });
 
-  const accountSwitchModes = ["active", "pooled", "separate-home"] as const;
+  const accountSwitchModes = ["active", "pooled", "active-pooled", "separate-home"] as const;
 
   it.effect.each(accountSwitchModes)(
     "preserves native history only for compatible account switches (%s)",
     (mode) => {
-      const active = mode === "active";
+      const active = mode === "active" || mode === "active-pooled";
       const separateHome = mode === "separate-home";
-      const pooled = mode === "pooled";
+      const pooled = mode === "pooled" || mode === "active-pooled";
       const capabilities = pooled
         ? {}
         : {
@@ -134,13 +135,13 @@ describe("Spec: Selection Restart & Account Switches", () => {
 
         Story.when(
           active
-            ? Thread.restart(t1, "second", { modelSelection: shadowSelection })
+            ? Thread.steer(t1, "second", { modelSelection: shadowSelection })
             : Thread.send(t1, "second", { modelSelection: shadowSelection }),
         ),
         ...(active ? [Story.turnInterrupts(t1, { provider: primary })] : []),
         ...(pooled
           ? [
-              Story.call(primary.unloadThread, { threadId: t1 }),
+              Story.call(primary.unloadThread, { threadId: t1, awaitClosed: true }),
               Story.succeed(primary.unloadThread),
             ]
           : []),
@@ -188,7 +189,7 @@ describe("Spec: Selection Restart & Account Switches", () => {
               Story.when(Thread.send(t1, "third", { modelSelection: primarySelection })),
               ...(pooled
                 ? [
-                    Story.call(shadow.unloadThread, { threadId: t1 }),
+                    Story.call(shadow.unloadThread, { threadId: t1, awaitClosed: true }),
                     Story.succeed(shadow.unloadThread),
                   ]
                 : []),
@@ -208,4 +209,80 @@ describe("Spec: Selection Restart & Account Switches", () => {
       );
     },
   );
+
+  it.effect("retries the original writer after a limited run and a failed release", () => {
+    const primarySelection = { instanceId: primaryId, model: "gpt-5.4" };
+    const shadowSelection = { instanceId: shadowId, model: "gpt-5.4" };
+    const account = {
+      driver: "codex",
+      scriptResumeThread: true,
+      trackNativeWriter: true,
+      continuationKey: "codex:home:/shared",
+    };
+    const story = Story.make({
+      name: "account-switch-retry-source-writer",
+      defaultModel: primarySelection,
+      providers: { codex_primary: account, codex_shadow: account },
+    });
+    const { codex_primary: primary, codex_shadow: shadow } = story.providers;
+    const thread = Thread.ref("limited-writer");
+    const sibling = Thread.ref("other-thread-on-source");
+    let originalNativeId: string | undefined;
+
+    return story(
+      Story.when(Thread.create(thread)),
+      Story.when(Thread.send(thread, "original")),
+      Story.turnStarts(thread, "original", { provider: primary }),
+      Story.emit(Provider.turnCompleted(thread)),
+      Story.when(Thread.create(sibling)),
+      Story.when(Thread.send(sibling, "keep running")),
+      Story.turnStarts(sibling, "keep running", { provider: primary }),
+      Story.projection(thread, (p) => {
+        const activeThread = p.providerThreads.find(
+          (t) => t.id === p.thread.activeProviderThreadId,
+        );
+        originalNativeId = activeThread?.nativeThreadRef?.nativeId ?? undefined;
+        assert.isDefined(originalNativeId);
+      }),
+
+      Story.when(Thread.send(thread, "limited")),
+      Story.turnStarts(thread, "limited", { provider: primary }),
+      Story.emit(
+        Provider.turnFailed(thread, {
+          message: "Usage limit reached",
+          code: "usage_limit",
+          class: "usage_limit",
+        }),
+      ),
+      Story.when(Thread.send(thread, "switch", { modelSelection: shadowSelection })),
+      Story.call(primary.unloadThread, { threadId: thread, awaitClosed: true }),
+      Story.fail(
+        primary.unloadThread,
+        new ProviderAdapterProtocolError({
+          driver: ProviderDriverKind.make("codex"),
+          detail: "The app-server did not confirm the close",
+        }),
+      ),
+      Story.runs(thread, ["completed", "failed", "failed"]),
+
+      // The projected thread now points at shadow. Only the original live writer knows it
+      // still owns the native conversation.
+      Story.when(Thread.send(thread, "retry", { modelSelection: shadowSelection })),
+      Story.call(primary.unloadThread, { threadId: thread, awaitClosed: true }),
+      Story.succeed(primary.unloadThread),
+      Story.call(shadow.resumeThread, { threadId: thread }),
+      Story.succeed(shadow.resumeThread),
+      Story.turnStarts(thread, /retry$/, { provider: shadow }),
+      Story.emit(Provider.turnCompleted(thread)),
+      Story.emit(Provider.turnCompleted(sibling)),
+      Story.runs(sibling, ["completed"]),
+      Story.projection(thread, (p) => {
+        const active = p.providerThreads.find((t) => t.id === p.thread.activeProviderThreadId);
+        assert.equal(active?.nativeThreadRef?.nativeId, originalNativeId);
+        assert.equal(active?.providerInstanceId, shadowId);
+        assert.isTrue(p.contextHandoffs.every((handoff) => handoff.transferId === null));
+        assert.isEmpty(p.contextTransfers);
+      }),
+    );
+  });
 });

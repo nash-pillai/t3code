@@ -3,7 +3,7 @@ import { runStopReasonLabel } from "@t3tools/client-runtime/contract-labels";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { AgentElapsed } from "./AgentElapsed";
 import { projectedSubagentsToRuntime } from "@t3tools/client-runtime/state/subagentRuntime";
-import { use, type ReactNode } from "react";
+import { use, useId, useState, type ReactNode } from "react";
 import { useThreadShell, useProject } from "../../state/entities";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import { SideThreadsOpenContext, useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
@@ -70,6 +70,7 @@ import { getTriggerDisplayModelName } from "./providerIconUtils";
 import { ProviderInstanceIcon, providerTextColor } from "./ProviderInstanceIcon";
 import { cn } from "~/lib/utils";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
+import { ContextHandoffPayloadQuery } from "./ContextHandoffPayload";
 import { subagentResumedSince } from "./V2LifecycleRow.logic";
 import { Button, InlineButton } from "../ui/button";
 import { T3Wordmark } from "../T3Wordmark";
@@ -80,6 +81,7 @@ export function V2LifecycleRow(props: {
   readonly item: OrchestrationV2TurnItem;
   readonly environmentId: EnvironmentId;
   readonly resourceSummary?: boolean | undefined;
+  readonly guestView?: boolean | undefined;
   readonly runs: ReadonlyArray<HandoffTimelineRun>;
   readonly onRetryWorkspacePreparation?: (() => void) | undefined;
   readonly onOpenThread: (
@@ -123,6 +125,11 @@ export function V2LifecycleRow(props: {
         environmentId={props.environmentId}
         endpoints={resolveHandoffEndpoints(item, props.runs)}
         failed={item.status === "failed"}
+        renderDetails={
+          props.guestView
+            ? undefined
+            : () => <ContextHandoffPayloadQuery environmentId={props.environmentId} item={item} />
+        }
       />
     );
   }
@@ -675,6 +682,7 @@ function EnvironmentHandoffRow({
   readonly environmentId: EnvironmentId;
   readonly endpoints: HandoffEndpoints;
   readonly failed: boolean;
+  readonly renderDetails?: (() => ReactNode) | undefined;
 }) {
   const providers =
     useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
@@ -717,44 +725,59 @@ export function HandoffRow(props: {
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly pending?: boolean;
   readonly failed?: boolean;
+  readonly renderDetails?: (() => ReactNode) | undefined;
 }) {
   const gt = useGT();
+  const detailsId = useId();
+  const [expanded, setExpanded] = useState(false);
   const { from: fromEndpoints, to } = props.endpoints;
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(props.environmentId));
   const derived = deriveProviderInstanceEntries(props.providers);
   const entries = settings ? applyProviderInstanceSettings(derived, settings, null) : derived;
   return (
-    <TimelineSystemDivider
-      label={props.pending ? gt`Context handoff pending` : gt`Context handoff`}
-      icon={ArrowRightLeftIcon}
-      showDetailSeparator={false}
-      tone={props.failed ? "danger" : "neutral"}
-      detail={
-        <span className="inline-flex min-w-0 flex-wrap items-center justify-center gap-1.5">
-          {fromEndpoints.map((endpoint, index) => (
-            <span
-              key={`${endpoint.instanceId}:${endpoint.model ?? ""}`}
-              className="inline-flex min-w-0 items-center"
-            >
-              <HandoffEndpoint
-                entries={entries}
-                instanceId={endpoint.instanceId}
-                model={endpoint.model}
-              />
-              {index < fromEndpoints.length - 1 ? (
-                <span aria-hidden="true" className="ml-0.5">
-                  ,
-                </span>
-              ) : null}
-            </span>
-          ))}
-          {fromEndpoints.length > 0 ? (
-            <ArrowRightIcon aria-hidden="true" className="size-3 shrink-0" />
-          ) : null}
-          <HandoffEndpoint entries={entries} instanceId={to.instanceId} model={to.model} />
-        </span>
-      }
-    />
+    <>
+      <TimelineSystemDivider
+        label={props.pending ? gt`Context handoff pending` : gt`Context handoff`}
+        disclosure={
+          props.renderDetails
+            ? { expanded, controls: detailsId, toggle: () => setExpanded(!expanded) }
+            : undefined
+        }
+        icon={ArrowRightLeftIcon}
+        showDetailSeparator={false}
+        tone={props.failed ? "danger" : "neutral"}
+        detail={
+          <span className="inline-flex min-w-0 flex-wrap items-center justify-center gap-1.5">
+            {fromEndpoints.map((endpoint, index) => (
+              <span
+                key={`${endpoint.instanceId}:${endpoint.model ?? ""}`}
+                className="inline-flex min-w-0 items-center"
+              >
+                <HandoffEndpoint
+                  entries={entries}
+                  instanceId={endpoint.instanceId}
+                  model={endpoint.model}
+                />
+                {index < fromEndpoints.length - 1 ? (
+                  <span aria-hidden="true" className="ml-0.5">
+                    ,
+                  </span>
+                ) : null}
+              </span>
+            ))}
+            {fromEndpoints.length > 0 ? (
+              <ArrowRightIcon aria-hidden="true" className="size-3 shrink-0" />
+            ) : null}
+            <HandoffEndpoint entries={entries} instanceId={to.instanceId} model={to.model} />
+          </span>
+        }
+      />
+      {props.renderDetails ? (
+        <div id={detailsId} hidden={!expanded}>
+          {expanded ? props.renderDetails() : null}
+        </div>
+      ) : null}
+    </>
   );
 }
 

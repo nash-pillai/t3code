@@ -2,6 +2,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import { assert, describe, it } from "@effect/vitest";
 import {
   ContextHandoffId,
+  ContextTransferId,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
@@ -28,7 +29,11 @@ import {
   historicalMessage,
 } from "@t3tools/provider-core/server/handoffBudget";
 import { projectContextHandoffForWire } from "./WireProjection.ts";
-import { deliverContextHandoffs } from "./ContextHandoffDelivery.ts";
+import {
+  describeHandoffDelivery,
+  deliverContextHandoffs,
+  withInlineContext,
+} from "./ContextHandoffDelivery.ts";
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeHandoff = Schema.decodeUnknownSync(OrchestrationV2ContextHandoff);
@@ -114,6 +119,12 @@ describe("handoff budget", () => {
       itemIds: [],
     });
     assert.equal(decodeHandoff(projected).id, handoff.id);
+    assert.isUndefined(
+      projectContextHandoffForWire({
+        ...handoff,
+        delivery: { nativeThreadId: null, status: "inline", itemIds: [] },
+      }).delivery,
+    );
     assert.deepEqual(handoff.history?.messages, messages);
   });
   it("carries command outcomes as attributed activity and excludes reasoning", () => {
@@ -451,6 +462,7 @@ describe("handoff delivery", () => {
       Effect.gen(function* () {
         const omittedBeforeDelivery = TurnItemId.make("item:omitted-during-preparation");
         const oversized = message("item:oversized", "user", "x".repeat(20_000));
+        let nativeItems: ReturnType<typeof historyResponseItems> = [];
         let durable: OrchestrationV2ContextHandoff = {
           ...handoff,
           history: {
@@ -466,6 +478,7 @@ describe("handoff delivery", () => {
           budget: 16_000,
           alreadyDeliveredItemIds: new Set(),
           inject: (value) => {
+            nativeItems = historyResponseItems(value.messages, value.context);
             assert.include(value.context, "omitted 2 items");
             assert.notInclude(
               value.messages.map((item) => item.itemId),
@@ -479,7 +492,7 @@ describe("handoff delivery", () => {
             }),
         });
         assert.equal(durable.delivery?.status, native ? "injected" : "pending");
-        yield* result.delivered;
+        yield* result.delivered(result.context, "New user prompt");
         assert.equal(durable.delivery?.status, native ? "injected" : "inline");
         assert.deepEqual(
           durable.delivery?.itemIds,
@@ -489,7 +502,36 @@ describe("handoff delivery", () => {
           omittedBeforeDelivery,
           oversized.itemId,
         ]);
-        assert.deepEqual(decodeHandoff(durable).delivery, durable.delivery);
+        const visible = describeHandoffDelivery(decodeHandoff(durable), false);
+        assert.deepEqual(visible, {
+          status: "injected",
+          fidelity: "recorded",
+          payload: {
+            mode: "injected",
+            includedItems: 2,
+            omittedItems: 2,
+            items: nativeItems.map(({ role, content }) => ({ role, text: content[0]!.text })),
+          },
+        });
+        assert.isUndefined(projectContextHandoffForWire(durable).delivery?.payload);
+        const { payload: _payload, ...olderDelivery } = durable.delivery!;
+        assert.deepEqual(
+          describeHandoffDelivery({ ...durable, delivery: olderDelivery }, false).payload,
+          {
+            mode: "injected",
+            includedItems: 2,
+            omittedItems: 2,
+            items: [
+              {
+                role: "user",
+                text: "Context handoff (full_thread_summary):\nHistorical context; retrieve thread:handoff with t3_thread_read.",
+              },
+              ...nativeItems
+                .slice(1)
+                .map(({ role, content }) => ({ role, text: content[0]!.text })),
+            ],
+          },
+        );
       }),
   );
 
@@ -529,7 +571,13 @@ describe("handoff delivery", () => {
       Effect.gen(function* () {
         let durable = handoff;
         const result = yield* deliverContextHandoffs({
-          handoffs: [handoff],
+          handoffs: [
+            {
+              ...handoff,
+              strategy: "full_thread_summary",
+              transferId: ContextTransferId.make("portable-fork"),
+            },
+          ],
           providerThread,
           budget: 16_000,
           alreadyDeliveredItemIds: new Set(),
@@ -542,8 +590,26 @@ describe("handoff delivery", () => {
         assert.include(result.context, messages[0]!.text);
         assert.include(result.context, messages[1]!.text);
         assert.equal(durable.delivery?.status, "pending");
-        yield* result.delivered;
-        assert.equal(durable.delivery?.status, "inline");
+        assert.deepEqual(describeHandoffDelivery(durable, false), {
+          status: "unconfirmed",
+          fidelity: "metadata",
+        });
+        yield* result.unsent;
+        assert.deepEqual(describeHandoffDelivery(durable, true), {
+          status: "failed",
+          fidelity: "metadata",
+        });
+        const finalContext = result.context + "\n\nAdditional inline context";
+        yield* result.delivered(finalContext, "New user prompt");
+        const view = describeHandoffDelivery(durable, false);
+        assert.equal(view.fidelity, "recorded");
+        const payload = view.payload;
+        assert(payload?.mode === "inline");
+        assert.equal(
+          withInlineContext(payload.context, payload.userPrompt!),
+          withInlineContext(finalContext, "New user prompt"),
+        );
+        assert.equal(payload.includedItems, 2);
       }),
   );
 
@@ -565,7 +631,7 @@ describe("handoff delivery", () => {
           inject: () => Effect.succeed(false),
           persist,
         });
-        yield* compact.delivered;
+        yield* compact.delivered(compact.context, "New user prompt");
         assert.equal(compact.context, "");
         assert.isUndefined((() => durable.delivery)());
         const next = yield* deliverContextHandoffs({
@@ -577,7 +643,7 @@ describe("handoff delivery", () => {
           persist,
         });
         assert.include(next.context, messages[0]!.text);
-        yield* next.delivered;
+        yield* next.delivered(next.context, "New user prompt");
         assert.equal(durable.delivery?.status, "inline");
       }),
   );

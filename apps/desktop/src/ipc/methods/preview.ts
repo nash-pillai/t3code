@@ -45,6 +45,7 @@ import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as BrowserImport from "../../preview/BrowserImport/BrowserImport.ts";
 import * as LoopbackTunnel from "../../preview/LoopbackTunnel.ts";
 import * as PreviewManager from "../../preview/Manager.ts";
+import * as PreviewExtensions from "../../preview/extensions/PreviewExtensions.ts";
 import { normalizeCaptureFailure } from "../../preview/captureErrors.ts";
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
 import { PREVIEW_WEBVIEW_PREFERENCES } from "../../preview/WebviewPreferences.ts";
@@ -354,23 +355,25 @@ const resolveClearPartitions = Effect.fn("desktop.ipc.preview.resolveClearPartit
   return [yield* manager.getBrowserPartition(scope, persistent, namespace)];
 });
 
-const getPreviewConfig = DesktopIpc.makeIpcMethod({
+export const getPreviewConfig = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PREVIEW_GET_CONFIG_CHANNEL,
   payload: DesktopPreviewConfigInputSchema,
   result: DesktopPreviewWebviewConfigSchema,
-  handler: Effect.fn("desktop.ipc.preview.getConfig")(function* ({
-    environmentId,
-    profileId,
-    tunnelLoopback,
-  }) {
+  handler: Effect.fn("desktop.ipc.preview.getConfig")(function* (
+    { environmentId, profileId, tunnelLoopback },
+    event,
+  ) {
     const manager = yield* PreviewManager.PreviewManager;
     const tunnel = yield* LoopbackTunnel.LoopbackTunnel;
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const { scope, persistent, namespace } = resolvePartitionScope(environmentId, profileId);
     // Session creation installs UA and permission handlers before a guest can attach.
     const session = yield* manager.getBrowserSession(scope, persistent, namespace);
+    const tunnelled = tunnelLoopback === true;
     // Routed before the renderer learns the partition, so no guest loads loopback directly.
-    yield* tunnel.route({ environmentId, session, tunnelled: tunnelLoopback === true });
+    yield* tunnel.route({ environmentId, session, tunnelled });
+    const extensions = yield* PreviewExtensions.PreviewExtensions;
+    yield* extensions.attachSession(session, event?.sender.id, tunnelled);
     return {
       partition: yield* manager.getBrowserPartition(scope, persistent, namespace),
       webPreferences: PREVIEW_WEBVIEW_PREFERENCES,
@@ -581,7 +584,6 @@ export const methods = [
   openDevTools,
   clearCookies,
   clearCache,
-  getPreviewConfig,
   resolveTunnelAccess,
   forwardPort,
   stopPortForward,

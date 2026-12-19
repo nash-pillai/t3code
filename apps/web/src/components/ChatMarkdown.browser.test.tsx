@@ -1,4 +1,12 @@
-import { DEFAULT_READ_ALOUD_SETTINGS, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
+import { CodexAnnotationSources } from "./chat/AssistantCitationChip";
+import { renderCodexAnnotations } from "../markdown/markdownText";
+import {
+  DEFAULT_READ_ALOUD_SETTINGS,
+  EnvironmentId,
+  MessageId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 import { readAloudText } from "@t3tools/shared/read-aloud";
 import { AsyncResult } from "effect/reactivity";
@@ -1298,6 +1306,44 @@ describe("ChatMarkdown copy", () => {
       expect(pasted.querySelectorAll("table th, table td")).toHaveLength(cells);
     },
   );
+  describe("ChatMarkdown file links", () => {
+    it("makes the authored label the file link and preserves its Markdown formatting", async () => {
+      setup();
+      const source = "See [Your **trust settings**](/tmp/project/config.toml:270).";
+      await using screen = await renderText(source, {
+        threadRef: {
+          environmentId: EnvironmentId.make("local"),
+          threadId: ThreadId.make("thread"),
+        },
+      });
+      const link = screen.getByRole("link", { name: "Your trust settings" });
+      await expect.element(link).toHaveAttribute("href", "/tmp/project/config.toml:270");
+      expect(link.element().querySelector("strong")?.textContent).toBe("trust settings");
+      expect(screen.container.querySelector("p")?.textContent).toBe("See Your trust settings.");
+      const range = document.createRange();
+      range.selectNodeContents(screen.container.querySelector("p")!);
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      expect(chatMarkdownClipboardPayload(selection)?.text).toBe(source);
+    });
+
+    it("keeps inline code in an authored link from becoming a second file link", async () => {
+      setup();
+      await using screen = await renderText("[Edit `src/app.ts`](/tmp/project/src/app.ts:42)", {
+        threadRef: {
+          environmentId: EnvironmentId.make("local"),
+          threadId: ThreadId.make("thread"),
+        },
+      });
+      const link = screen.getByRole("link", { name: "Edit src/app.ts" });
+      await expect.element(link).toHaveAttribute("href", "/tmp/project/src/app.ts:42");
+      expect(link.element().querySelector("code")?.textContent).toBe("src/app.ts");
+      expect([...screen.container.querySelectorAll("a, .chat-markdown-file-link")]).toEqual([
+        link.element(),
+      ]);
+    });
+  });
 });
 
 describe("ChatMarkdown editor deep links", () => {
@@ -1424,6 +1470,63 @@ describe("ChatMarkdown copy of line breaks", () => {
       expect(chatMarkdownClipboardPayload(selection)?.text).toBe("first line\nsecond line");
     },
   );
+});
+
+describe("Codex response annotations", () => {
+  const id = "15fd4ce4-ba90-4342-8e12-f3a4ed3fbf5d";
+  const marker = `:codex-annotation{index="1" id="${id}"}`;
+  const source = "The wider source rollout remains unfinished.";
+  const citation = {
+    version: 1 as const,
+    environmentId: EnvironmentId.make("environment"),
+    threadId: ThreadId.make("thread"),
+    messageId: MessageId.make("source"),
+    text: "wider source rollout",
+    comment: "what is this?",
+    start: 4,
+    end: 24,
+    prefix: "The ",
+    suffix: " remains unfinished.",
+  };
+  it("opens an omitted source from both the imported reply and a later reference", async () => {
+    setup();
+    const annotations = [{ id, index: 1, citation, source }];
+    await using screen = await render(
+      <CodexAnnotationSources value={annotations}>
+        <ChatMarkdown
+          cwd={undefined}
+          text={renderCodexAnnotations(`Imported. ${marker}\n\nLater. ${marker}`, annotations)}
+        />
+      </CodexAnnotationSources>,
+    );
+    const cards = screen.container.querySelectorAll<HTMLButtonElement>(
+      "button[aria-label*='wider source rollout']",
+    );
+    expect(cards).toHaveLength(2);
+    expect(screen.container.textContent?.match(/what is this\?/g)).toHaveLength(2);
+    for (const card of cards) {
+      await userEvent.click(card);
+      await vi.waitFor(() =>
+        expect(document.querySelector('[role="dialog"] mark')?.textContent).toBe(citation.text),
+      );
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain(source);
+      await userEvent.keyboard("{Escape}");
+      await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    }
+  });
+  it("keeps native quote navigation and literals, hiding unknown references only in prose", async () => {
+    setup();
+    const text = `${marker} ${marker.replace(id, "unknown")} :codex-followup[Ask]{prompt="Next"}\n\n\`${marker}\`\n\n\`\`\`text\n${marker}\n\`\`\`\n\n${serializeAssistantCitation({ ...citation, messageId: MessageId.make("other") })}`;
+    await using screen = await renderText(
+      renderCodexAnnotations(text, [{ id, index: 1, citation }]),
+    );
+    expect(screen.container.querySelectorAll('a[href*="assistant-citation="]')).toHaveLength(2);
+    expect(screen.container.textContent).not.toContain("unknown");
+    expect(screen.container.textContent).toContain("Ask");
+    expect(screen.container.textContent?.split(marker)).toHaveLength(3);
+    expect(renderCodexAnnotations(marker, [])).toBe("");
+    expect(renderCodexAnnotations(`\`${marker}\``, [])).toBe(`\`${marker}\``);
+  });
 });
 
 it("reads a list item's word from its text, not from a formula's TeX beside it", async () => {

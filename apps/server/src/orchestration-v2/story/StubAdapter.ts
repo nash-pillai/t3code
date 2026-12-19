@@ -31,6 +31,7 @@ export interface StoryProviderConfig {
   };
   readonly scriptOpenSession?: boolean;
   readonly scriptResumeThread?: boolean;
+  readonly trackNativeWriter?: boolean;
   readonly supportsResumeTurn?: boolean;
   readonly continuationKey?: string;
   readonly planSelectionTransition?: ProviderAdapter.ProviderAdapterV2["Service"]["planSelectionTransition"];
@@ -106,6 +107,18 @@ export const make = (input: {
         ProviderAdapter.ProviderAdapterV2Event,
         ProviderAdapter.ProviderAdapterV2Error | Cause.Done
       >();
+      const nativeWriters = new Map<string, ThreadId>();
+      const rememberNativeWriter = (providerThread: OrchestrationV2ProviderThread) => {
+        const nativeId = providerThread.nativeThreadRef?.nativeId;
+        if (
+          input.config.trackNativeWriter &&
+          nativeId != null &&
+          providerThread.appThreadId !== null
+        ) {
+          nativeWriters.set(nativeId, providerThread.appThreadId);
+        }
+        return providerThread;
+      };
       const threadOf = (providerThread: OrchestrationV2ProviderThread) => ({
         ...base,
         threadId: providerThread.appThreadId ?? session.threadId,
@@ -179,7 +192,14 @@ export const make = (input: {
           lastError: null,
         },
         events: Stream.fromQueue(events),
-        ensureThread: ({ threadId }) => Effect.succeed(newProviderThread(threadId, now, null)),
+        ...(input.config.trackNativeWriter
+          ? {
+              holdsNativeThread: (threadId: ThreadId, nativeThreadId: string) =>
+                nativeWriters.get(nativeThreadId) === threadId,
+            }
+          : {}),
+        ensureThread: ({ threadId }) =>
+          Effect.sync(() => rememberNativeWriter(newProviderThread(threadId, now, null))),
         resumeThread: Effect.fn("Story.StubAdapter.resumeThread")(function* ({ providerThread }) {
           if (input.config.scriptResumeThread) {
             yield* calls.suspend("resumeThread", {
@@ -187,7 +207,7 @@ export const make = (input: {
               nativeThreadId: providerThread.nativeThreadRef?.nativeId ?? undefined,
             });
           }
-          return providerThread;
+          return rememberNativeWriter(providerThread);
         }),
         ...(input.config.supportsResumeTurn
           ? {
@@ -272,10 +292,16 @@ export const make = (input: {
             .pipe(Effect.asVoid),
         stopSubagent: ({ providerThread, nativeTaskId }) =>
           calls.suspend("stopSubagent", { ...threadOf(providerThread), nativeTaskId }),
-        unloadThread: ({ providerThread, archive }) =>
-          calls
-            .suspend("unloadThread", { ...threadOf(providerThread), archive })
-            .pipe(Effect.asVoid),
+        unloadThread: ({ providerThread, archive, awaitClosed }) =>
+          calls.suspend("unloadThread", { ...threadOf(providerThread), archive, awaitClosed }).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                const nativeId = providerThread.nativeThreadRef?.nativeId;
+                if (nativeId != null) nativeWriters.delete(nativeId);
+              }),
+            ),
+            Effect.asVoid,
+          ),
         readThreadSnapshot: () => Effect.die("readThreadSnapshot is not stubbed"),
         rollbackThread: (rollback) =>
           calls

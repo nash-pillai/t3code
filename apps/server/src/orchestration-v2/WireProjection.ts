@@ -649,7 +649,7 @@ export function projectContextHandoffForWire(
   return {
     ...projected,
     summaryText: "",
-    ...(delivery === undefined
+    ...(delivery?.nativeThreadId == null
       ? {}
       : {
           delivery: {

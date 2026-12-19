@@ -283,6 +283,19 @@ describe("BrowserSession", () => {
         );
         assert.deepStrictEqual(response, {});
       }
+
+      const session = yield* browserSessions.getSession("scope-a");
+      const platform = yield* HostProcess.Platform;
+      BrowserSession.setRequestHeaderCompatibility(session, platform, false);
+      BrowserSession.setRequestHeaderCompatibility(session, platform, false);
+      assert.deepStrictEqual(
+        sessions.values().next().value!.webRequest.onBeforeSendHeaders.mock.calls.slice(1),
+        [[null]],
+      );
+      BrowserSession.setRequestHeaderCompatibility(session, platform, true);
+      const calls = sessions.values().next().value!.webRequest.onBeforeSendHeaders.mock.calls;
+      assert.strictEqual(calls.length, 3);
+      assert.strictEqual(typeof calls[2]?.[1], "function");
     }).pipe(Effect.provide(layer)),
   );
 

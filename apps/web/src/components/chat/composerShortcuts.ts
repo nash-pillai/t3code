@@ -9,6 +9,9 @@ const COMPOSER_SHORTCUT_KEYS = [
   "modelPicker.toggle",
   "composer.increaseEffort",
   "composer.decreaseEffort",
+  "composer.cycleSpeed",
+  "composer.schedule",
+  "composer.attachFiles",
   "composer.host",
   "composer.effort",
   "composer.mode",
@@ -44,6 +47,11 @@ export function composerShortcutCommands(
     "composer.decreaseEffort": ({ event }) => {
       if (!event.repeat) composerRef.current?.stepReasoningEffort(-1);
     },
+    "composer.cycleSpeed": ({ event }) => {
+      if (!event.repeat) composerRef.current?.cycleSpeed();
+    },
+    "composer.schedule": openControl(composerRef, "composer.schedule"),
+    "composer.attachFiles": openControl(composerRef, "composer.attachFiles"),
     "composer.host": openControl(composerRef, "composer.host"),
     "composer.effort": openControl(composerRef, "composer.effort"),
     "composer.mode": openControl(composerRef, "composer.mode"),

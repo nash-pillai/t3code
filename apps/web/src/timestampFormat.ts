@@ -209,6 +209,22 @@ export function formatDateTimeTimestamp(isoDate: string, timestampFormat: Timest
   return formatter.format(wallClockAsUtc(date));
 }
 
+/** A run time with its weekday, such as "Thu, Dec 17, 15:00", in the user's clock format. */
+export function formatScheduledRunTime(
+  date: Date,
+  timestampFormat: TimestampFormat,
+  now: Date = new Date(),
+): string {
+  return new Intl.DateTimeFormat(timestampLocale, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+    ...getTimestampFormatOptions(timestampFormat, false),
+    timeZone: "UTC",
+  }).format(wallClockAsUtc(date));
+}
+
 /** A wall-clock `H:MM` or `HH:MM` that names no date or zone, such as a daily schedule's time. */
 export function formatTimeOfDay(timeOfDay: string, timestampFormat: TimestampFormat): string {
   const match = /^(\d{1,2}):(\d{2})$/.exec(timeOfDay);

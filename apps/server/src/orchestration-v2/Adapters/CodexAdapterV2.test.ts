@@ -7456,13 +7456,18 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       );
       yield* harness.firstTerminal;
       const unload = harness.runtime.unloadThread!;
+      const holdsWriter = () =>
+        harness.runtime.holdsNativeThread!(harness.threadId, BG_NATIVE_THREAD);
+      assert.isTrue(holdsWriter());
       yield* unload({ providerThread: harness.providerThread });
+      assert.equal(holdsWriter(), subscribed);
       const handoffUnload = unload({
         providerThread: harness.providerThread,
         awaitClosed: true,
       });
       if (!subscribed) {
         yield* handoffUnload;
+        assert.isFalse(holdsWriter());
         return;
       }
       const handoff = yield* handoffUnload.pipe(
@@ -7474,6 +7479,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       assert.isFalse(yield* Deferred.isDone(handoffDone));
       yield* Deferred.succeed(releaseClose, undefined);
       yield* Fiber.join(handoff);
+      assert.isFalse(holdsWriter());
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 

@@ -1,6 +1,11 @@
 import { copySnapshot } from "./copySnapshot";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
+import {
+  useComposerPromptSchedule,
+  type OpenComposerPromptSchedule,
+} from "./useComposerPromptSchedule";
+import { openContextMenuFromKeyboard } from "../../contextMenuSource";
 import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
 import type { ComposerAttachmentInsertion } from "../composerAttachmentInsertion";
 import { DESKTOP_PASTE_AS_TEXT_EVENT } from "../../lib/desktopPasteAsText";
@@ -55,6 +60,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthProvidersManageScope,
   clampManagedRuntimeMode,
+  DEFAULT_PROVIDER_INTERACTION_MODE,
   ProviderDriverKind,
   ProviderInstanceId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -243,6 +249,7 @@ import { encodeComposerContextFragment } from "@t3tools/shared/composerContextCl
 import type {
   ComposerContextRecord,
   OrchestrationV2Run,
+  ProviderOptionSelection,
   ThreadPullRequestLink,
 } from "@t3tools/contracts";
 import { threadContextAttachment } from "~/lib/threadContextAttachment";
@@ -265,7 +272,11 @@ import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
-import { getComposerPromptInjectionState, getComposerReasoningStep } from "./composerProviderState";
+import {
+  getComposerPromptInjectionState,
+  getComposerReasoningStep,
+  getComposerSpeedStep,
+} from "./composerProviderState";
 import { readPromptUltrathink } from "./TraitsPicker";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
 import {
@@ -413,6 +424,7 @@ export interface ChatComposerHandle {
   replyToResponse: (response: ResponseContextRecord) => boolean;
   openModelPicker: () => void;
   stepReasoningEffort: (direction: 1 | -1) => void;
+  cycleSpeed: () => void;
   toggleModelPicker: () => void;
   openControl: (command: KeybindingCommand) => void;
   isModelPickerOpen: () => boolean;
@@ -1332,6 +1344,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const pasteAsTextShortcutUntilRef = useRef(0);
   const composerFormRef = useRef<HTMLFormElement>(null);
   const composerAttachInputRef = useRef<HTMLInputElement>(null);
+  const openPromptScheduleRef = useRef<OpenComposerPromptSchedule>(null);
   const composerSurfaceRef = useRef<HTMLDivElement>(null);
   const providerInputRejectedRef = useRef(false);
   const composerSelectLockRef = useRef(false);
@@ -4032,6 +4045,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     setIsComposerModelPickerOpen(true);
   };
   const openModelPickerStable = useStableCallback(openModelPicker);
+  const applyComposerModelOptions = useStableCallback(
+    (options: ReadonlyArray<ProviderOptionSelection>) => {
+      useComposerDraftStore
+        .getState()
+        .setProviderModelOptions(composerDraftTarget, selectedProvider, options, {
+          instanceId: selectedInstanceId,
+          model: selectedModel,
+          persistSticky: true,
+        });
+      applyThreadModelPick(composerDraftTarget);
+    },
+  );
 
   const composerBelongsToThread = (threadRef: ScopedThreadRef) =>
     threadRef.environmentId === environmentId && threadRef.threadId === activeThreadId;
@@ -4135,19 +4160,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           direction,
         });
         if (!change) return;
-        useComposerDraftStore
-          .getState()
-          .setProviderModelOptions(composerDraftTarget, selectedProvider, change.modelOptions, {
-            instanceId: selectedInstanceId,
-            model: selectedModel,
-            persistSticky: true,
-          });
-        applyThreadModelPick(composerDraftTarget);
+        applyComposerModelOptions(change.modelOptions);
         if (change.prompt !== promptRef.current) {
           applyPromptReplacementStable(0, promptRef.current.length, change.prompt, {
             expandedCursorAfterReplace: change.cursor,
           });
         }
+      },
+      cycleSpeed: () => {
+        if (noProviderAvailable || pendingUserInputs.length > 0 || isEditingQueuedMessage) return;
+        const options = getComposerSpeedStep({
+          provider: selectedProvider,
+          instanceId: selectedInstanceId,
+          model: selectedModel,
+          models: selectedProviderModels,
+          modelOptions: composerModelOptions?.[selectedInstanceId],
+          reportedModelSelection,
+        });
+        if (options) applyComposerModelOptions(options);
       },
       toggleModelPicker: () => {
         if (isComposerModelPickerOpen) {
@@ -4157,6 +4187,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
       },
       openControl: (command) => {
+        if (command === "composer.attachFiles") {
+          composerAttachInputRef.current?.click();
+          return;
+        }
+        if (command === "composer.schedule") {
+          if (!openPromptScheduleRef.current?.()) {
+            toastManager.add({
+              type: "info",
+              title: gt`Nothing to schedule`,
+              description: gt`Type a prompt first. Prompts with attachments, context or a reply can't be scheduled.`,
+            });
+          }
+          return;
+        }
         if (composerBlurFrameRef.current !== null) {
           window.cancelAnimationFrame(composerBlurFrameRef.current);
           composerBlurFrameRef.current = null;
@@ -4353,6 +4397,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       applyPromptReplacementStable,
       isComposerModelPickerOpen,
       openModelPickerStable,
+      applyComposerModelOptions,
       readComposerSnapshotStable,
       resetComposerTrigger,
       setComposerTrigger,
@@ -4436,6 +4481,64 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       },
     },
   );
+  const scheduling = useComposerPromptSchedule({
+    openRef: openPromptScheduleRef,
+    environmentId,
+    targetKey: composerDraftTargetKey,
+    readTarget:
+      canOperateThread &&
+      activeProjectId &&
+      prompt.trim() &&
+      composerContextRecords.size === 0 &&
+      composerDraft.persistedAttachments.length === 0 &&
+      preparingComposerImages.length === 0 &&
+      !composerDraft.replyTo &&
+      !isEditingQueuedMessage &&
+      !noProviderAvailable &&
+      multipleModelSelections === null &&
+      runtimeModeCeilingDenial === undefined
+        ? () => {
+            const draft = draftId
+              ? useComposerDraftStore.getState().draftThreadsByThreadKey[draftId]
+              : undefined;
+            const threadId = activeThread?.id ?? null;
+            const worktreePath = activeThread?.worktreePath ?? draft?.worktreePath;
+            const branch = draft?.branch;
+            return {
+              prompt: prompt.trim(),
+              projectId: activeProjectId,
+              threadId,
+              threadMode: threadId ? "continue" : "new_thread",
+              workspaceStrategy: worktreePath
+                ? { type: "existing_worktree", worktreePath }
+                : !threadId && draft?.envMode === "worktree"
+                  ? {
+                      type: "worktree",
+                      baseRef: branch ?? "HEAD",
+                      startFromOrigin: draft.startFromOrigin,
+                      ...(draft.worktreeRepositories
+                        ? { repositories: draft.worktreeRepositories.map((path) => ({ path })) }
+                        : {}),
+                    }
+                  : { type: "root", ...(branch && !threadId ? { branch } : {}) },
+              modelSelection: selectedModelSelection,
+              runtimeMode: compatibleRuntimeMode,
+              interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+              creationSource: "web",
+            };
+          }
+        : null,
+    onScheduled: ({ prompt: scheduledPrompt }) => {
+      const state = getComposerDraft(composerDraftTarget);
+      if (
+        state?.prompt.trim() === scheduledPrompt &&
+        !composerDraftHasUserContent({ ...state, prompt: "" })
+      ) {
+        if (composerDraftTargetKeyRef.current === composerDraftTargetKey) promptRef.current = "";
+        setComposerDraftPrompt(composerDraftTarget, "");
+      }
+    },
+  });
   const stopShortcutLabel = backgroundThread
     ? null
     : shortcutLabelForCommand(keybindings, "thread.stop", {
@@ -4621,6 +4724,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     disabled={collapsedComposerPrimaryActionDisabled}
                     aria-label={collapsedComposerPrimaryActionLabel}
                     aria-busy={composerSendHeld || isSendBusy || undefined}
+                    aria-haspopup={
+                      !showResumeAction && scheduling.onContextMenu ? "menu" : undefined
+                    }
+                    onContextMenu={showResumeAction ? undefined : scheduling.onContextMenu}
+                    onKeyDown={
+                      !showResumeAction && scheduling.onContextMenu
+                        ? openContextMenuFromKeyboard
+                        : undefined
+                    }
                     onPointerDown={(event) => event.preventDefault()}
                     onClick={(event) => {
                       event.stopPropagation();
@@ -4942,6 +5054,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     preserveComposerFocusOnPointerDown={isMobileViewport}
                     isEditingQueuedMessage={isEditingQueuedMessage}
                     onSubmitMessage={handleSubmitMessageStable}
+                    onSendContextMenu={scheduling.onContextMenu}
                     onResume={onResume}
                     onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
                     onInterrupt={handleInterruptPrimaryActionStable}
@@ -4994,6 +5107,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           </div>
         </div>
       </div>
+      {scheduling.dialog}
     </form>
   );
   // Outside the form: React events bubble through portals into the composer's form handlers.

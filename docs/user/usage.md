@@ -15,6 +15,12 @@ Usage aggregates history across Codex, Claude Code, Grok Build, OpenCode, Antigr
 - **Custom data directories**: Honors `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `GROK_HOME`, `PI_CODING_AGENT_DIR` / `PI_CODING_AGENT_SESSION_DIR`, `OPENCODE_DATA_DIR`, `ANTIGRAVITY_DATA_DIR`, and `XDG_DATA_HOME` (Muse). Use absolute or `~/` paths. Set `T3CODE_HOST_ID` to pin a container's host identity.
 - **Exclusions**: Codex and Claude Code 2.0.63+ text-generation runs (titles, commits, PR text, review guides) are not included.
 
+## Usage by thread
+
+Under **Cost** or **Tokens**, choose **Breakdown → Thread**. Select a title to open the thread on its host or use the arrow to see its models. The active metric sorts highest first. Click its heading to reverse the order.
+
+Input includes cache writes. Cached reads count separately, and output already includes reasoning. A partial estimate covers only priced records. Unattributed includes older hosts, sessions without a unique visible thread, and hosts without thread read access.
+
 ## Custom model prices and filtering
 
 - **Custom prices & model mapping**: Open the environment dropdown on **Usage → Model prices** (or click **Set price** on an unpriced model) to set USD per million input/output/cache tokens, or set **Map to** to merge a preview/alias model ID into a target model's totals.

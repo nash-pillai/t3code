@@ -22382,5 +22382,144 @@
   "020d18c320e5dd3f": "下へ移動",
   "f706aecb14cff5d5": ["入力: ", ["tokens"], ", ", ["cached"], " キャッシュ済み"],
   "4dfea773d58f15a8": ["入力: ", ["tokens"]],
-  "a9de1f058a7e1f55": ["出力: ", ["tokens"]]
+  "a9de1f058a7e1f55": ["出力: ", ["tokens"]],
+  "cf5ce5e384a3ac3e": "Switch thread",
+  "766a4376c8f6d7ea": "Originating thread",
+  "c215fa9f81700590": "Open originating thread",
+  "21a392236b8f4581": "This thread",
+  "5e5a5147050d8d7d": "Memory sources",
+  "00e7c8e024457243": "Schedule for later…",
+  "0cecb6b2d7276556": "Could not open the menu.",
+  "d633cf5aec5f805c": "Choose a future date and time.",
+  "f430f178efc8ad5c": "Prompt scheduled",
+  "1a84ec1f302546ea": "Schedule prompt",
+  "211983b96f0be1c0": "Send this prompt once in this thread at the time you choose.",
+  "fc9666353e259340": "Send this prompt once in a new thread at the time you choose.",
+  "e2b441ad9528436d": "Open a saved thread to stash a prompt there",
+  "d465ea08853c0762": [
+    "Choose Codex threads for ",
+    [
+      "project"
+    ]
+  ],
+  "78c2a48ae33b0919": "Could not load Codex threads.",
+  "48be1a91b97c1c84": "Loading Codex threads…",
+  "c200725c2f0abb7c": "Use default project import",
+  "7d5e182467672d61": "Extensions",
+  "fe3d32735526a095": [
+    "Could not open ",
+    [
+      "name"
+    ]
+  ],
+  "c22c6a20316ceaa5": [
+    "Could not enable ",
+    [
+      "name"
+    ]
+  ],
+  "adc0e52c71e765bd": [
+    "Could not disable ",
+    [
+      "name"
+    ]
+  ],
+  "61eb4b3061c7057d": [
+    "Removed ",
+    [
+      "name"
+    ]
+  ],
+  "bba3252b2b943b5d": [
+    "Could not remove ",
+    [
+      "name"
+    ]
+  ],
+  "69b182015e610ba8": "Extensions can read or change pages according to their permissions. They run in every desktop browser profile except Incognito.",
+  "3a4294152588d407": "Add extension",
+  "c4f16adb23ecb0cf": "From a browser on this computer…",
+  "580a00b52ec5a824": "From the Chrome Web Store…",
+  "2e2d8880065f5a95": [
+    "Options for ",
+    [
+      "name"
+    ]
+  ],
+  "795f6b613f378165": "Remove",
+  "3d21e9115ddf0a35": [
+    "Added ",
+    [
+      "name"
+    ]
+  ],
+  "d2434ba2225f7d50": "Add from a browser",
+  "1313bccc9927f241": "Copy an extension from another browser on this computer. If it needs an account, sign in again inside T3 Code.",
+  "299d10cfee69f978": "Looking for browsers…",
+  "c834d60bb61f5e25": "No extensions found in local Chromium browsers.",
+  "d858378fad8c208f": "Add from the Chrome Web Store",
+  "e9da34d39fb0e799": "Paste the Chrome Web Store link or extension ID. Compatibility depends on which Chrome APIs the extension uses.",
+  "c6b901112b22da03": "Link or extension ID",
+  "45036a849e382d3e": "Composer: Stash to Thread",
+  "b29973e2016d5208": "Composer: Attach Files",
+  "8dbb84072a9b276c": "Composer: Cycle Speed",
+  "7631250dc81c5da7": "Thread: Snooze",
+  "2ca34c1c298d51df": "Thread: Rename",
+  "b58739212fb2ee45": "Thread: Archive",
+  "f7574559e60a1c0c": "Thread: Delete",
+  "08185ecfe61a4394": "Could not read Codex Desktop schedule",
+  "f8a9991a67a2b224": "Select an automation.toml file with a daily, weekly, or interval schedule.",
+  "2b33b3cf11085a3e": "Choose a destination thread",
+  "535778b944e42b56": "Import the original Codex thread first or select its replacement.",
+  "63e0c59ea9f7708c": "Import Codex schedule",
+  "28802448438c2f76": "Run once if missed",
+  "26cf8e06b2faa672": "browser Chrome Web Store add-on password manager",
+  "ec862d197fafa23c": "Credits",
+  "51b7a4502718bb66": "Unlimited",
+  "8161701b6f260490": "モデル別の内訳",
+  "35af45c2c7d2a7e0": "スレッド別の使用量",
+  "0899e92869f142b6": "合計トークン数",
+  "4c6b83214c472b2a": "推定 API 料金",
+  "298ff7a5cf4e2568": "不明",
+  "d2091a056da3ce58": "一部のみの見積もり",
+  "32641800c2effc61": "未割り当て",
+  "25971e402fcc1858": "入力",
+  "7ea263c6ab5847e8": "キャッシュ済み入力",
+  "dcdd052a4b37a041": "出力",
+  "fb867a955795eff8": "この期間の使用量はありません",
+  "cbdc84a671d0765f": "入力にはキャッシュへの書き込みが含まれます。キャッシュからの読み取りは別に集計されます。",
+  "a52611d835119f51": "「tomorrow 3pm」のように時刻を入力してください。",
+  "2b730ae33c2af58c": "tomorrow 3pm, in 2 hours, fri at 11",
+  "af4e6240103dd18f": "スケジュールするものがありません",
+  "ee309376ecfa5452": "「tomorrow 3pm」「in 45 hours」「friday at 11」のように入力してください。",
+  "de6843f189deb731": "先にプロンプトを入力してください。添付ファイル、コンテキスト、返信を含むプロンプトはスケジュールできません。",
+  "199a1132de21154f": "コンポーザー: 後で送信するよう予約",
+  "15f3038a15e74822": "その時刻はお使いのタイムゾーンには存在しません。",
+  "20532a6d890a1e58": "「tomorrow 3pm」や「in 2 hours」のように時刻を入力してください。",
+  "0d104455d845eab9": "プロバイダーの履歴に挿入済み",
+  "eeb63ed55a109a86": "ユーザーのプロンプトと一緒に送信済み",
+  "ae5c594130a957ab": "配信未確認",
+  "bc3f83b031e1496e": "引き継ぎに失敗",
+  "3313efe815277717": "引き継ぎは置き換え済み",
+  "7f0011b63bf80d10": "引き継ぎは未送信",
+  "f16d2dea36aa02ff": "引き継ぎの詳細を表示できません",
+  "b6178a724ee65bec": [
+    "含まれた項目: ",
+    [
+      "included"
+    ],
+    " · 省略された項目: ",
+    [
+      "omitted"
+    ]
+  ],
+  "b02bcfa6efac2ea9": "再構成した内容をコピー",
+  "dd7725626ea7c8ee": "引き継ぎの内容をコピー",
+  "15780a430de0584d": "引き継ぎの詳細を読み込み中…",
+  "d77a893b73eab4b5": "保存された選択内容から再構成しました。元の内容は記録されていません。",
+  "1b67a70838deb247": "この引き継ぎでは配信メタデータのみ確認できます。",
+  "f66773e8f8474143": "ユーザー",
+  "623416c4536e2f21": "アシスタント",
+  "3d345bc71634f77b": "引き継ぎヘッダー",
+  "1ef8b8025992765d": "ユーザーのプロンプト"
 }

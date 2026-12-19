@@ -71,6 +71,7 @@ import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import { DispatchModeLimit, exceededDispatchModeLimit } from "./DispatchModeLimit.ts";
+import { describeHandoffDelivery } from "./ContextHandoffDelivery.ts";
 import { projectTurnItemForDetail } from "./WireProjection.ts";
 import {
   cancelledBeforeStart,
@@ -2181,7 +2182,27 @@ const make = Effect.gen(function* () {
     getTurnItem: Effect.fn("ThreadManagementService.getTurnItem")(function (input) {
       return ensureProjectionTranscript(input.threadId).pipe(
         Effect.andThen(orchestrator.getTurnItem(input)),
-        Effect.map((item) => ({ item: item === null ? null : projectTurnItemForDetail(item) })),
+        Effect.flatMap((item) => {
+          const projected = item === null ? null : projectTurnItemForDetail(item);
+          if (item?.type !== "handoff") return Effect.succeed({ item: projected });
+          return orchestrator
+            .getThreadRecords(input.threadId, ["contextHandoffs"], {
+              contextHandoffIds: [item.contextHandoffId],
+            })
+            .pipe(
+              Effect.map(({ thread, contextHandoffs }) =>
+                thread.deletedAt !== null
+                  ? { item: null }
+                  : {
+                      item: projected,
+                      handoff: describeHandoffDelivery(
+                        contextHandoffs[0],
+                        item.status === "failed",
+                      ),
+                    },
+              ),
+            );
+        }),
       );
     }),
     getThreadRecords: Effect.fn("ThreadManagementService.getThreadRecords")(

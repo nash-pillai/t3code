@@ -82,7 +82,7 @@ export function browseInputEndPaddingClass(input: {
   return "*:data-[slot=autocomplete-input]:pe-24!";
 }
 
-export type SearchOverlayMode = "command" | "files" | "content";
+export type SearchOverlayMode = "command" | "threads" | "files" | "content";
 
 export interface WorkspaceFolderPickerTarget {
   readonly thread: ScopedThreadRef;
@@ -92,6 +92,7 @@ export interface WorkspaceFolderPickerTarget {
 export type CommandPaletteOpenIntent =
   | { readonly kind: "new-thread-in" | "change-theme" }
   | { readonly kind: "change-workspace-folder"; readonly target: WorkspaceFolderPickerTarget }
+  | { readonly kind: "submenu"; readonly view: CommandPaletteView }
   | {
       readonly kind: "add-project";
       /** The draft a project is being picked for; one with user content moves to it. */
@@ -126,6 +127,7 @@ export type CommandPaletteUiAction =
   | { readonly _tag: "OpenNewThreadIn" }
   | { readonly _tag: "OpenWorkspaceFolder"; readonly target: WorkspaceFolderPickerTarget }
   | { readonly _tag: "OpenChangeTheme" }
+  | { readonly _tag: "OpenSubmenu"; readonly view: CommandPaletteView }
   | {
       readonly _tag: "OpenChildSearch";
       readonly mode: "files" | "content";
@@ -193,6 +195,8 @@ export function reduceCommandPaletteUiState(
       return openWithIntent({ kind: "new-thread-in" });
     case "OpenChangeTheme":
       return openWithIntent({ kind: "change-theme" });
+    case "OpenSubmenu":
+      return openWithIntent({ kind: "submenu", view: action.view });
   }
 }
 
@@ -608,6 +612,7 @@ export function filterCommandPaletteGroups(
     activeGroups: ReadonlyArray<CommandPaletteGroup>;
     query: string;
     isInSubmenu: boolean;
+    threadsOnly?: boolean;
     /** Submenu options join the root search, and a submenu with no match falls back to it. */
     allOptions?: {
       readonly rootGroups: ReadonlyArray<CommandPaletteGroup>;
@@ -636,7 +641,7 @@ export function filterCommandPaletteGroups(
     );
   }
 
-  const isActionsFilter = input.query.startsWith(">");
+  const isActionsFilter = !input.threadsOnly && input.query.startsWith(">");
   const searchQuery = isActionsFilter ? input.query.slice(1) : input.query;
   const normalizedQuery = foldSearchQuery(searchQuery);
 
@@ -964,6 +969,7 @@ export function errorMessage(error: unknown, resolve: MessageResolver = m): stri
 
 const OVERLAY_MODE_BY_COMMAND = {
   "commandPalette.toggle": "command",
+  "threadPicker.toggle": "threads",
   "filePicker.toggle": "files",
   "projectSearch.toggle": "content",
 } as const satisfies Partial<Record<string, SearchOverlayMode>>;

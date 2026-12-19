@@ -15,6 +15,7 @@ import { appAtomRegistry } from "./rpc/atomRegistry";
 
 export interface DesktopPreviewOverlay {
   hasWebContents: boolean;
+  webContentsId: number | null;
   navStatus: PreviewSessionSnapshot["navStatus"];
   canGoBack: boolean;
   canGoForward: boolean;
@@ -407,6 +408,7 @@ function isPreviewStateEqual(
     (previous !== null &&
       next !== null &&
       previous.hasWebContents === next.hasWebContents &&
+      previous.webContentsId === next.webContentsId &&
       sameDesktopNavStatus(previous.navStatus, next.navStatus) &&
       previous.canGoBack === next.canGoBack &&
       previous.canGoForward === next.canGoForward &&

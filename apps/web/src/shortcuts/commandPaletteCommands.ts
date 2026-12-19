@@ -1,3 +1,4 @@
+import { SETTINGS_KEYBINDING_PAGES } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg, select } from "gt-react";
 
@@ -60,7 +61,7 @@ export function installCommandPaletteCommands(
       onKeyDown: (event) => {
         if (event.key !== "Escape") return false;
         const { open, mode } = useCommandPaletteStore.getState();
-        if (!open || mode === "command") return false;
+        if (!open || (mode !== "files" && mode !== "content")) return false;
         consume(event);
         if (event.repeat) return;
         dispatchCommandPalette({ _tag: "BackToCommand" });
@@ -112,7 +113,24 @@ export function installCommandPaletteCommands(
         dispatchCommandPalette({ _tag: "SetOpen", open: false });
         void router.navigate({ to: "/usage" });
       },
+      ...Object.fromEntries(
+        SETTINGS_KEYBINDING_PAGES.map((page) => [
+          `settings.${page}`,
+          (event: KeyboardEvent) => {
+            consume(event);
+            if (event.repeat) return;
+            const to = `/settings/${page}` as const;
+            dispatchCommandPalette({ _tag: "SetOpen", open: false });
+            if (page === "keybindings" && router.state.location.pathname === to) {
+              document.getElementById("keybindings-filter")?.focus({ preventScroll: true });
+              return;
+            }
+            void router.navigate({ to });
+          },
+        ]),
+      ),
       "commandPalette.toggle": toggleOverlay("commandPalette.toggle"),
+      "threadPicker.toggle": toggleOverlay("threadPicker.toggle"),
       "filePicker.toggle": toggleOverlay("filePicker.toggle"),
       "projectSearch.toggle": toggleOverlay("projectSearch.toggle"),
     },

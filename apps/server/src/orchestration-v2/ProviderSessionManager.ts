@@ -2736,6 +2736,62 @@ export const layerWithOptions = (
         },
       );
 
+      const releaseOtherCodexWriter = Effect.fn("ProviderSessionManager.releaseOtherCodexWriter")(
+        function* (
+          runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+          threadId: ThreadId,
+          providerThread: OrchestrationV2ProviderThread,
+        ) {
+          const nativeThreadId = providerThread.nativeThreadRef?.nativeId;
+          if (runtime.driver !== "codex" || nativeThreadId == null) return;
+          const owner = [...(yield* Ref.get(sessions)).values()].find(
+            (entry) =>
+              entry.runtime.instanceId !== runtime.instanceId &&
+              entry.runtime.driver === "codex" &&
+              entry.runtime.holdsNativeThread?.(threadId, nativeThreadId) === true,
+          );
+          if (owner === undefined) return;
+          const sourceThread = {
+            ...providerThread,
+            providerInstanceId: owner.runtime.instanceId,
+            providerSessionId: owner.runtime.providerSessionId,
+          };
+          // A failed run can clear the projected binding or the load cache while the
+          // app-server still owns the writer. Check the live source before loading.
+          yield* Effect.gen(function* () {
+            if (
+              hasBusyTurn(owner, sourceThread.id) ||
+              (yield* (
+                owner.runtime.hasPendingBackgroundWorkForThread?.(sourceThread, {
+                  includeSubagents: true,
+                }) ?? Effect.succeed(false)
+              ))
+            ) {
+              return yield* Effect.fail(
+                "The previous Codex account still has work on this thread.",
+              );
+            }
+            yield* manager.detach({
+              providerSessionId: owner.runtime.providerSessionId,
+              threadId,
+              handoffProviderThread: sourceThread,
+              detail: "Codex account changed; continuing the native thread.",
+            });
+          }).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapter.ProviderAdapterThreadInUseError({
+                  driver: runtime.driver,
+                  providerThreadId: providerThread.id,
+                  detail:
+                    "The previous Codex account has not released this conversation. Try again.",
+                  cause,
+                }),
+            ),
+          );
+        },
+      );
+
       const decorateRuntime = (
         runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
         eventSubscribers: Ref.Ref<
@@ -2882,6 +2938,7 @@ export const layerWithOptions = (
                 providerInstanceId: runtime.instanceId,
               }),
             ).pipe(
+              Effect.andThen(releaseOtherCodexWriter(runtime, threadId, input.providerThread)),
               Effect.andThen(
                 holdThreadLoaded({
                   providerSessionId,
@@ -3498,7 +3555,7 @@ export const layerWithOptions = (
           ),
         );
 
-      return ProviderSessionManagerV2.of({
+      const manager = ProviderSessionManagerV2.of({
         shutdown,
         checkCompatible: Effect.fn("ProviderSessionManagerV2.checkCompatible")(function* (input) {
           const live = (yield* Ref.get(sessions)).get(sessionKey(input.providerSessionId));
@@ -4071,6 +4128,7 @@ export const layerWithOptions = (
             Stream.changes,
           ),
       } satisfies ProviderSessionManagerV2Shape);
+      return manager;
     }),
   );
 

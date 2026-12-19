@@ -1226,10 +1226,11 @@ const USAGE_IDLE_TTL_MS = 30 * 60_000;
 const USAGE_MAX_STALE_MS = 60_000;
 
 const baseUsageSummaryPersistence = persistQuery(UsageSummary);
-const isHourlyUsagePersistenceKey = (key: string) => key.includes('"resolution":"hour"');
+const skipUsagePersistence = (key: string) =>
+  key.includes('"resolution":"hour"') || key.includes('"includeThreads":true');
 const usageSummaryPersistence: QueryPersistence<UsageSummary> = {
   load: (environmentId, key) =>
-    isHourlyUsagePersistenceKey(key)
+    skipUsagePersistence(key)
       ? Effect.succeedNone
       : baseUsageSummaryPersistence
           .load(environmentId, key)
@@ -1243,7 +1244,7 @@ const usageSummaryPersistence: QueryPersistence<UsageSummary> = {
             ),
           ),
   save: (environmentId, key, value) =>
-    isHourlyUsagePersistenceKey(key) ||
+    skipUsagePersistence(key) ||
     value.notModified === true ||
     value.sources.some((source) => source.refreshing === true)
       ? Effect.void

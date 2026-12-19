@@ -1320,6 +1320,13 @@ const SETTINGS_SEARCH_ITEMS = [
     targetId: "browser-profiles",
   },
   {
+    id: "browser-extensions",
+    title: msg("Extensions"),
+    to: "/settings/browser",
+    targetId: "browser-extensions",
+    searchTerms: [msg("browser Chrome Web Store add-on password manager")],
+  },
+  {
     id: "browser-default-viewport",
     title: msg("Default browser viewport"),
     to: "/settings/browser",

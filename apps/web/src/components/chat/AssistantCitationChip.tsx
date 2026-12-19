@@ -1,5 +1,9 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { AssistantCitation, ResponseContextRecord } from "@t3tools/contracts";
+import type {
+  AssistantCitation,
+  CodexResponseAnnotation,
+  ResponseContextRecord,
+} from "@t3tools/contracts";
 import {
   assistantCitationLabel,
   serializeAssistantCitation,
@@ -8,6 +12,8 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { PencilIcon, QuoteIcon } from "lucide-react";
 import {
+  createContext,
+  use,
   useEffect,
   useEffectEvent,
   useRef,
@@ -37,6 +43,12 @@ import { resolveAssistantCitationCommentDismissal } from "./assistantCitationCom
 import { observeAssistantCitationCommentSource } from "./AssistantCitationSource";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { textDirection } from "~/textDirection";
+
+import { Dialog, DialogPopup, DialogTitle, DialogTrigger } from "../ui/dialog";
+
+export const CodexAnnotationSources = createContext<readonly CodexResponseAnnotation[] | null>(
+  null,
+);
 
 function useCitationSourceLinkProps(citation: AssistantCitation) {
   const navigate = useNavigate();
@@ -95,27 +107,60 @@ function ResponseCard({
   trailing: boolean;
 }) {
   const linkProps = useCitationSourceLinkProps(citation);
+  const source = use(CodexAnnotationSources)?.find(
+    (entry) =>
+      entry.citation.messageId === citation.messageId &&
+      entry.citation.threadId === citation.threadId &&
+      entry.citation.environmentId === citation.environmentId &&
+      entry.citation.start === citation.start &&
+      entry.citation.text === citation.text,
+  )?.source;
+  const cardProps = {
+    "data-markdown-copy": cardCopyMarkdown,
+    "data-thread-find-ignore": true,
+    "aria-label": label,
+  };
+  const body = (
+    <>
+      {title ? <CitationCardTitle>{title}</CitationCardTitle> : null}
+      <span className="line-clamp-2" dir={textDirection(citation.text)}>
+        {preview}
+      </span>
+    </>
+  );
   return (
-    // One copy boundary for the card and its comment, so a copied card carries the comment once.
     <span
       data-markdown-copy={copyMarkdown}
       className={cn("block", !leading && "mt-[0.65rem]", !trailing && "mb-[0.65rem]")}
     >
-      <Link
-        {...linkProps}
-        // A selection inside the card's boundary copies the card here and the comment as text.
-        data-markdown-copy={cardCopyMarkdown}
-        // The response is findable in its own message; here it is clamped and mostly hidden.
-        data-thread-find-ignore
-        aria-label={label}
-        // The message's markdown styles colour and underline links; a card is neither.
-        className={citationCardClassName}
-      >
-        {title ? <CitationCardTitle>{title}</CitationCardTitle> : null}
-        <span className="line-clamp-2" dir={textDirection(citation.text)}>
-          {preview}
-        </span>
-      </Link>
+      {source ? (
+        <Dialog>
+          <DialogTrigger {...cardProps} className="block w-full cursor-pointer">
+            <span className={citationCardClassName}>{body}</span>
+          </DialogTrigger>
+          <DialogPopup className="max-w-2xl">
+            <DialogTitle>Codex</DialogTitle>
+            <div
+              dir="auto"
+              className="max-h-[65vh] overflow-auto whitespace-pre-wrap wrap-break-word"
+            >
+              {source.slice(0, citation.start)}
+              <mark
+                ref={(node) => {
+                  node?.scrollIntoView({ block: "center" });
+                }}
+              >
+                {citation.text}
+              </mark>
+              {source.slice(citation.end)}
+            </div>
+          </DialogPopup>
+        </Dialog>
+      ) : (
+        <Link {...linkProps} {...cardProps} className={citationCardClassName}>
+          {body}
+        </Link>
+      )}
       {comment ? (
         <span className="mt-1.5 block whitespace-pre-wrap" dir={textDirection(comment)}>
           {comment}

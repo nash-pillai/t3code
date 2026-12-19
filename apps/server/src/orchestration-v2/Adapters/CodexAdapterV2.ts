@@ -9445,6 +9445,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             }
             return false;
           }),
+          holdsNativeThread: (threadId, nativeThreadId) =>
+            appThreadByNativeThread.get(nativeThreadId) === threadId &&
+            (loadedConfig.has(nativeThreadId) || threadClosings.has(nativeThreadId)),
           // Untraced: the run's event stream calls this once per provider event.
           hasPendingBackgroundWorkForThread: Effect.fnUntraced(function* (providerThread) {
             const contexts = [

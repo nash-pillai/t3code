@@ -189,6 +189,15 @@ function SegmentPopover({
         {account.plan ? (
           <Row label={gt({ context: "subscription plan" })`Plan`}>{account.plan}</Row>
         ) : null}
+        {account.limits.purchasedCredits !== undefined ? (
+          <Row label={gt`Credits`}>
+            {account.limits.purchasedCredits === "unlimited"
+              ? gt`Unlimited`
+              : new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 }).format(
+                  Number(account.limits.purchasedCredits),
+                )}
+          </Row>
+        ) : null}
         {where ? (
           <Row
             label={

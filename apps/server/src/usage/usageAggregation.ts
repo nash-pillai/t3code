@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/global-date -- pure aggregation that formats record timestamps with Date and Intl; it never reads the current time
 import type {
   UsageBucket,
+  UsageThreadPart,
   UsageCategoryCost,
   UsageDay,
   UsageModelFilter,
@@ -52,7 +53,9 @@ const MAX_DATE_MS = 8_640_000_000_000_000;
 const QUARTER_HOUR_MS = 15 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
+type ThreadPart = { -readonly [K in keyof UsageThreadPart]: UsageThreadPart[K] };
 interface MutableBucket {
+  threads?: Map<string | null, ThreadPart>;
   totals: { -readonly [K in keyof UsageTokenTotals]: number };
   costUsd: number;
   cacheSavingsUsd: number;
@@ -68,6 +71,7 @@ interface MutableBucket {
 }
 
 export interface AggregateOptions {
+  readonly threadFor?: (record: UsageRecord) => UsageThreadPart["thread"];
   readonly timeZone: string;
   readonly sinceDay: string;
   readonly untilDay: string;
@@ -276,14 +280,43 @@ export function makeUsageDayFormatter(timeZone: string): (timestampMs: number) =
   return makeDayFormatter(timeZone);
 }
 
+function addTokens(a: UsageTokenTotals, b: UsageTokenTotals): UsageTokenTotals {
+  return {
+    uncachedInputTokens: a.uncachedInputTokens + b.uncachedInputTokens,
+    cachedInputTokens: a.cachedInputTokens + b.cachedInputTokens,
+    cacheCreationTokens: a.cacheCreationTokens + b.cacheCreationTokens,
+    outputTokens: a.outputTokens + b.outputTokens,
+    reasoningTokens: a.reasoningTokens + b.reasoningTokens,
+  };
+}
+
 function accumulateRecord(
   bucket: MutableBucket,
   record: UsageRecord,
   rates: RateTable,
   priceOverrides?: RateTable,
+  threadFor?: AggregateOptions["threadFor"],
 ): void {
   const priced = priceUsageWithCacheSavings(rates, record, priceOverrides);
 
+  // Only after copies are reconciled. Keep the parent cell intact for cross-host source ownership.
+  if (threadFor) {
+    const thread = threadFor(record);
+    const parts = (bucket.threads ??= new Map<string | null, ThreadPart>());
+    const key = thread?.threadId ?? null;
+    const part = parts.get(key) ?? {
+      thread,
+      totals: EMPTY_TOTALS,
+      costUsd: 0,
+      records: 0,
+      unpricedRecords: 0,
+    };
+    part.totals = addTokens(part.totals, record.totals);
+    part.costUsd += priced.costUsd;
+    part.records++;
+    if (priced.costSource === "unpriced") part.unpricedRecords++;
+    parts.set(key, part);
+  }
   const totals = bucket.totals;
   totals.uncachedInputTokens += record.totals.uncachedInputTokens;
   totals.cachedInputTokens += record.totals.cachedInputTokens;
@@ -536,7 +569,13 @@ export class UsageAggregator {
   }
 
   #accumulate(bucket: MutableBucket, record: UsageRecord): void {
-    accumulateRecord(bucket, record, this.#options.rates, this.#options.priceOverrides);
+    accumulateRecord(
+      bucket,
+      record,
+      this.#options.rates,
+      this.#options.priceOverrides,
+      this.#options.threadFor,
+    );
   }
 
   // Aliases use the target's rate. Only an unpriced target goes through the provider's own rate naming.
@@ -639,6 +678,7 @@ export class UsageAggregator {
         unpricedRecords: bucket.unpricedRecords,
         unpricedTokens: bucket.unpricedTokens,
         sessions: bucket.sessions.size,
+        ...(bucket.threads ? { threads: [...bucket.threads.values()] } : {}),
       });
     }
     buckets.sort(
@@ -665,4 +705,23 @@ function resolveCostSource(bucket: MutableBucket): UsageBucket["costSource"] {
   if (bucket.unpricedRecords === bucket.records) return "unpriced";
   if (bucket.providerReportedRecords === bucket.records) return "providerReported";
   return "modelPriced";
+}
+
+// A native session can appear in many run attempts. Never guess between conflicting owners.
+export function indexUsageThreads(
+  rows: readonly (NonNullable<UsageThreadPart["thread"]> &
+    Pick<UsageRecord, "provider" | "sessionId">)[],
+) {
+  const owners = new Map<string, UsageThreadPart["thread"]>();
+  for (const { provider, sessionId, threadId, title } of rows) {
+    if (!sessionId) continue;
+    const key = provider + "\0" + sessionId;
+    const previous = owners.get(key);
+    owners.set(
+      key,
+      previous === undefined || previous?.threadId === threadId ? { threadId, title } : null,
+    );
+  }
+  return (record: Pick<UsageRecord, "provider" | "sessionId">) =>
+    owners.get(record.provider + "\0" + record.sessionId) ?? null;
 }

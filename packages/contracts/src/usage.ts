@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import {
+  ThreadId,
   ForwardCompatibleArray,
   NonBlankString,
   NonNegativeInt,
@@ -56,6 +57,15 @@ export const UsageCategoryCost = Schema.Struct({
 });
 export type UsageCategoryCost = typeof UsageCategoryCost.Type;
 
+export const UsageThreadPart = Schema.Struct({
+  thread: Schema.NullOr(Schema.Struct({ threadId: ThreadId, title: Schema.String })),
+  totals: UsageTokenTotals,
+  costUsd: Schema.Number,
+  records: NonNegativeInt,
+  unpricedRecords: NonNegativeInt,
+});
+export type UsageThreadPart = typeof UsageThreadPart.Type;
+
 export const UsageBucket = Schema.Struct({
   day: UsageDay,
   hourStart: Schema.optional(TrimmedNonEmptyString),
@@ -75,6 +85,7 @@ export const UsageBucket = Schema.Struct({
   /** Absent from older servers; merges then estimate it from the unpriced record share. */
   unpricedTokens: Schema.optional(NonNegativeInt),
   sessions: NonNegativeInt,
+  threads: Schema.optional(Schema.Array(UsageThreadPart)),
 });
 export type UsageBucket = typeof UsageBucket.Type;
 
@@ -147,6 +158,7 @@ export const UsageSummaryInput = Schema.Struct({
   resolution: Schema.optional(UsageResolution),
   sinceTime: Schema.optional(TrimmedNonEmptyString),
   untilTime: Schema.optional(TrimmedNonEmptyString),
+  includeThreads: Schema.optional(Schema.Boolean),
   awaitRefresh: Schema.optional(Schema.Boolean),
   /** Accept an immediate answer from the last scan; its sources are marked refreshing. */
   provisional: Schema.optional(Schema.Boolean),

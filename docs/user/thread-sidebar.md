@@ -98,6 +98,7 @@ The server automatically links open PRs matching an unsettled thread's branch. O
 
 ## Find and reference work
 
+- **Switch thread** (`Cmd+Option+K` on macOS, `Ctrl+Alt+K` on Windows and Linux): Open a search with only threads as results. Recent threads appear before you type. Change the shortcut in **Settings → Keybindings**.
 - **Command palette** (`Cmd/Ctrl+K`): Searches threads across connected environments by title, branch, PR, project, and message contents (use `"exact phrase"` for exact matches). On mobile, use the thread list search (or `Cmd+K` on iPad with a keyboard).
 - **Copy reference**: Copies the linked PR URL if one exists, otherwise a thread link that pastes into any composer as a thread chip. Use **Copy → Thread link** (or **Copy thread** on mobile) to force a thread link, or **Thread ID** for scripts and the `t3` CLI.
 

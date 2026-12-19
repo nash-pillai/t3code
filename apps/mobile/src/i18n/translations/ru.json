@@ -15003,5 +15003,15 @@
     ")"
   ],
   "c868b348e6b2f4b0": "Убрать из очереди",
-  "a8edc9a3b31cf829": "Убрать из очереди?"
+  "a8edc9a3b31cf829": "Убрать из очереди?",
+  "9fe8ab688d5a67b8": "CODEX_HOME path",
+  "1f4893a50a931882": "Shadow home path",
+  "6dd647ab5f06aad0": "Launch arguments",
+  "0d0b7d511fe0a90b": "Could not save Codex settings.",
+  "e20c1b11fc6663bf": "CLI sign-in",
+  "c3b0cbe2d8f3bd88": "Run once if missed",
+  "28802448438c2f76": "Run once if missed",
+  "5e5a5147050d8d7d": "Memory sources",
+  "51b7a4502718bb66": "Unlimited",
+  "b7917ea1be8ebe18": "Кредиты"
 }

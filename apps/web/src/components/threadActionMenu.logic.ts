@@ -253,6 +253,11 @@ export const THREAD_ACTION_SHORTCUTS: Partial<Record<ThreadActionMenuId, Keybind
   pin: "thread.pin",
   unpin: "thread.pin",
   "regenerate-title": "thread.regenerateTitle",
+  snooze: "thread.snooze",
+  unsnooze: "thread.snooze",
+  rename: "thread.rename",
+  archive: "thread.archive",
+  delete: "thread.delete",
 };
 
 function withShortcutDetails(

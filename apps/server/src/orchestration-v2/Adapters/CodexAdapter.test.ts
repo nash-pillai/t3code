@@ -4978,6 +4978,7 @@ describe("CodexAdapter background commands, Stop containment & MCP apps", () => 
   it.effect("keeps commands interrupted after native thread closure and waits on awaitClosed", () =>
     Effect.gen(function* () {
       const releaseClose = yield* Deferred.make<void>();
+      const unsubscribed = yield* Deferred.make<void>();
       const {
         harness,
         thread,
@@ -5012,7 +5013,10 @@ describe("CodexAdapter background commands, Stop containment & MCP apps", () => 
                     Effect.andThen(ctrl.emitNotification("thread/closed", { threadId })),
                   ),
                 )
-                .pipe(Effect.as({ status: "unsubscribed" }));
+                .pipe(
+                  Effect.andThen(Deferred.succeed(unsubscribed, undefined)),
+                  Effect.as({ status: "unsubscribed" }),
+                );
             }
             return fallback();
           },
@@ -5020,16 +5024,23 @@ describe("CodexAdapter background commands, Stop containment & MCP apps", () => 
       });
       yield* thread.turn("Start bg.");
       assert.isTrue(yield* hasPendingBackgroundWork);
+      const holdsWriter = () =>
+        harness.session.holdsNativeThread!(thread.threadId, nativeThreadId());
+      assert.isTrue(holdsWriter());
 
       const unload = yield* harness.session.unloadThread!({
         providerThread: thread.currentProviderThread(),
         awaitClosed: true,
       }).pipe(Effect.forkScoped);
+      yield* Deferred.await(unsubscribed);
+      assert.isTrue(holdsWriter());
       yield* controller.emitNotification("thread/closed", { threadId: "unrelated-thread" });
       assert.isTrue(yield* hasPendingBackgroundWork);
+      assert.isTrue(holdsWriter());
 
       yield* Deferred.succeed(releaseClose, undefined);
       yield* Fiber.join(unload);
+      assert.isFalse(holdsWriter());
       yield* harness.awaitEventOf(
         "turn_item.updated",
         (e) => e.turnItem.type === "command_execution" && e.turnItem.status === "interrupted",

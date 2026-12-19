@@ -82,7 +82,7 @@ export class PreviewExtensions extends Context.Service<
 /** How long a new preview tab waits for its profile's extensions before loading anyway. */
 const ATTACH_TIMEOUT = "4 seconds";
 
-/** @public Service construction is part of the canonical Effect module API. */
+/** @public */
 export const make = Effect.gen(function* PreviewExtensionsMake() {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -98,6 +98,10 @@ export const make = Effect.gen(function* PreviewExtensionsMake() {
             environment.path.join(environment.stateDir, "browser-extensions"),
           ),
           preloadPath: environment.path.join(environment.dirname, "preview-extension-preload.cjs"),
+          googleSignInDirectory: environment.path.join(
+            environment.stateDir,
+            "browser-google-sign-in",
+          ),
           platform: environment.platform,
           homeDirectory: environment.homeDirectory,
           chromeVersion: process.versions.chrome ?? "140.0.0.0",

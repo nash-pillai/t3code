@@ -1,4 +1,5 @@
 import * as NodeModule from "node:module";
+import { FabThreadSearchContext } from "../../home/FabScrollContext";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { act, createElement, useContext, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -111,7 +112,9 @@ vi.mock("../../../components/ui/NativeThemeHost.android", () => ({
   NativeThemeHost: ({ children }: { readonly children?: ReactNode }) =>
     createElement("div", null, children),
 }));
+vi.mock("../../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../../state/workspace", () => ({
+  useWorkspaceConnectionState: () => ({ hasConnections: true }),
   useWorkspaceState: () => ({ state: { hasConnections: true } }),
 }));
 vi.mock("react-native", () => ({
@@ -127,12 +130,17 @@ vi.mock("react-native", () => ({
     readonly accessibilityLabel?: string;
     readonly style?: unknown;
     readonly children?: ReactNode;
+    readonly onPress?: () => void;
   }) => {
     mocks.renderedPressables.push({
       accessibilityLabel: props.accessibilityLabel,
       style: flattenStyle(props.style),
     });
-    return createElement("button", null, props.children);
+    return createElement(
+      "button",
+      { "aria-label": props.accessibilityLabel, onClick: props.onPress },
+      props.children,
+    );
   },
   StyleSheet: { absoluteFill: {}, create: <T>(styles: T) => styles },
   useWindowDimensions: () => ({ width: 400, height: 800, fontScale: 1 }),
@@ -371,4 +379,49 @@ it("hides the Android compose FAB while the soft keyboard is visible without dro
   expect(mocks.renderedPressables).toHaveLength(0);
   expect(observedClearance).toBe(expectedClearance);
   expect(observedBottomInset).toBe(expectedClearance);
+});
+
+it("puts thread search beside compose and routes its press to the existing search field", async () => {
+  using _actEnvironment = setup(false, true, selected("threads"));
+  const paneWidth = 400;
+  const metrics = floatingTabsMetrics(4, 1, 56, paneWidth, true, 2);
+  const normal = floatingTabsMetrics(4, 1, 56, paneWidth, true);
+  expect(metrics.pill + 2 * metrics.height + 2 * FLOATING_TABS.edge + FLOATING_TABS.gap + 8).toBe(
+    paneWidth,
+  );
+  expect(metrics.pill).toBeLessThan(normal.pill);
+
+  const onSearch = vi.fn();
+  function SearchFieldProbe() {
+    const search = useContext(FabThreadSearchContext);
+    if (search) search.current = onSearch;
+    return null;
+  }
+
+  const element = document.createElement("div");
+  const root = createRoot(element);
+  using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+  await act(async () =>
+    root.render(
+      createElement(
+        AndroidHomeFabLayout,
+        {
+          threadSearch: true,
+          paneWidth,
+          onStartNewTask: () => undefined,
+        },
+        createElement(SearchFieldProbe),
+      ),
+    ),
+  );
+  expect(mocks.renderedPressables).toContainEqual(
+    expect.objectContaining({
+      accessibilityLabel: "Search threads",
+      style: expect.objectContaining({ right: metrics.height + 8, width: metrics.height }),
+    }),
+  );
+  const search = element.querySelector<HTMLButtonElement>('button[aria-label="Search threads"]');
+  expect(search).not.toBeNull();
+  search?.click();
+  expect(onSearch).toHaveBeenCalledOnce();
 });

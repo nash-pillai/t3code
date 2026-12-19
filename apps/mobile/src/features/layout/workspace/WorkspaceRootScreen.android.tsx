@@ -12,6 +12,7 @@ import { NativeStackScreenOptions } from "../../../native/StackHeader";
 import { AppBar } from "../../../components/ui/AppBar";
 import { WorkspaceEmptyDetail } from "../WorkspaceEmptyDetail";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
+import { useWorkspaceConnectionState } from "../../../state/workspace";
 import { useAndroidControlSizing } from "../../../components/ui/useAndroidControlSizing";
 import { HomeRouteScreen } from "../../home/HomeRouteScreen";
 import { PullRequestsScreen } from "../../pull-requests/PullRequestsScreen";
@@ -50,6 +51,7 @@ function WorkspaceRoot() {
     (state) => state.tabs[state.selectedTab].searchMode === "resting",
   );
   const enabled = useEnabledNavigationTabs();
+  const { hasConnections } = useWorkspaceConnectionState();
   const insets = useSafeAreaInsets();
   const { fabClearance, fabSize } = useAndroidControlSizing();
   const paneInsets = useMemo(
@@ -136,6 +138,7 @@ function WorkspaceRoot() {
                   <WorkspaceTabsContext value={paneContext}>
                     <AndroidHomeFabLayout
                       disabled={layout.usesSplitView}
+                      threadSearch={tab === "threads"}
                       reserveSafeAreaBottom={!workspaceUsesColumns(tab)}
                       onStartNewTask={startNewTask}
                     >
@@ -148,7 +151,11 @@ function WorkspaceRoot() {
           </WorkspaceAppBarScope>
         )}
         {layout.usesSplitView ? null : floatingTabsEnabled ? (
-          <FloatingWorkspaceTabs fillWidth onNewThread={startNewTask} />
+          <FloatingWorkspaceTabs
+            fillWidth
+            onNewThread={startNewTask}
+            actionCount={tab === "threads" && hasConnections ? 2 : 1}
+          />
         ) : (
           <AndroidWorkspaceNavigation onNewThread={startNewTask} />
         )}

@@ -33,6 +33,7 @@ export interface WorkspaceAppBarProps {
   readonly search?: {
     readonly accessibilityLabel: string;
     readonly active: boolean;
+    readonly hideTrigger?: boolean;
     readonly field: ReactNode;
     readonly onOpen: () => void;
     readonly onClose: () => void;
@@ -135,6 +136,7 @@ function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
   const gt = useGT();
   const { search, filter } = props;
   const searching = search?.active === true;
+  const trigger = search?.hideTrigger ? undefined : search;
   const { colors } = useControlTheme();
   const tint = colors["--color-header-foreground"];
   const { height, paddingTop, paddingBottom } = useToolbarLayout();
@@ -209,16 +211,16 @@ function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
             nativeActions={
               <>
                 <IconButton
-                  enabled={search !== undefined}
-                  onClick={search?.onOpen}
+                  enabled={trigger !== undefined}
+                  onClick={trigger?.onOpen}
                   modifiers={[
                     size(ACTION_SIZE, ACTION_SIZE),
-                    ...(search
-                      ? [semantics({ contentDescription: search.accessibilityLabel })]
+                    ...(trigger
+                      ? [semantics({ contentDescription: trigger.accessibilityLabel })]
                       : []),
                   ]}
                 >
-                  <Icon source={SEARCH_ICON} size={24} tint={search ? tint : "transparent"} />
+                  <Icon source={SEARCH_ICON} size={24} tint={trigger ? tint : "transparent"} />
                 </IconButton>
                 <Box contentAlignment="center" modifiers={[size(ACTION_SIZE, ACTION_SIZE)]}>
                   <Icon

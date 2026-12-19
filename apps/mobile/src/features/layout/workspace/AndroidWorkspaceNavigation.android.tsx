@@ -85,6 +85,7 @@ export function AndroidWorkspaceNavigation(props: {
   readonly rail?: boolean;
   readonly floating?: boolean;
   readonly fillWidth?: boolean;
+  readonly actionCount?: number;
   readonly paneWidth?: number;
   readonly onSelect?: () => void;
   /** The rail needs the whole workspace while it widens over the list. */
@@ -119,7 +120,14 @@ export function AndroidWorkspaceNavigation(props: {
   );
   // FloatingWorkspaceTabs starts the bar at the left inset, so a cutout narrows the room.
   const barWidth = floatingTabsBarWidth(props.paneWidth ?? window.width, insets.left);
-  const metrics = floatingTabsMetrics(tabs.length, scale, fabSize, barWidth, props.fillWidth);
+  const metrics = floatingTabsMetrics(
+    tabs.length,
+    scale,
+    fabSize,
+    barWidth,
+    props.fillWidth,
+    props.actionCount,
+  );
   if (!rail && keyboardVisible) return null;
 
   return (
@@ -200,6 +208,7 @@ export function AndroidWorkspaceNavigation(props: {
 
 export function FloatingWorkspaceTabs(props: {
   readonly fillWidth?: boolean;
+  readonly actionCount?: number;
   readonly onNewThread: () => void;
   readonly paneWidth?: number;
   readonly onSelect?: () => void;

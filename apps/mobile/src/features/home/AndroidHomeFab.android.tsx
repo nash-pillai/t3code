@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { use, useCallback, useRef, useState, type ComponentProps } from "react";
 import {
   useWindowDimensions,
@@ -12,7 +13,12 @@ import {
   type AndroidHomeFabLayout as SharedAndroidHomeFabLayout,
 } from "./AndroidHomeFab.shared";
 import { useWorkspaceState } from "../../state/workspace";
-import { FabScrollContext, FabSuppressionContext, FabTopContext } from "./FabScrollContext";
+import {
+  FabScrollContext,
+  FabSuppressionContext,
+  FabThreadSearchContext,
+  FabTopContext,
+} from "./FabScrollContext";
 import { updateFabScroll } from "./fab-scroll";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import {
@@ -33,6 +39,8 @@ import {
 } from "../settings/appearance/AppearancePreferencesProvider";
 
 export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidHomeFabLayout>) {
+  const gt = useGT();
+  const openThreadSearch = useRef<(() => void) | null>(null);
   const floatingTabsEnabled = useAndroidFloatingTabs();
   const insets = useSafeAreaInsets();
   const { appearance } = useAppearancePreferences();
@@ -45,8 +53,17 @@ export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidH
   const floatingWidth = props.paneWidth ?? layoutWidth;
   const barWidth =
     floatingWidth === null ? undefined : floatingTabsBarWidth(floatingWidth, insets.left);
+  const searchBesideCompose =
+    props.threadSearch === true && !props.disabled && state.hasConnections;
   const size = floatingTabsEnabled
-    ? floatingTabsMetrics(enabledTabs.length + 1, scale, fabSize, barWidth).height
+    ? floatingTabsMetrics(
+        enabledTabs.length + 1,
+        scale,
+        fabSize,
+        barWidth,
+        false,
+        searchBesideCompose ? 2 : 1,
+      ).height
     : fabSize;
   const workspace = useWorkspaceTabControls();
   const keyboardVisible = useSoftKeyboardShowing();
@@ -109,7 +126,13 @@ export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidH
         <FabScrollContext value={onScroll}>
           <FabTopContext value={fabTop}>
             <FabSuppressionContext value={suppressionContext}>
-              <SafeAreaInsetsContext value={contentInsets}>{props.children}</SafeAreaInsetsContext>
+              <FabThreadSearchContext
+                value={fabActive && searchBesideCompose ? openThreadSearch : null}
+              >
+                <SafeAreaInsetsContext value={contentInsets}>
+                  {props.children}
+                </SafeAreaInsetsContext>
+              </FabThreadSearchContext>
             </FabSuppressionContext>
           </FabTopContext>
         </FabScrollContext>
@@ -120,6 +143,14 @@ export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidH
           size={size}
           expanded={floatingTabsEnabled ? false : expanded}
           onPress={props.onStartNewTask}
+          search={
+            searchBesideCompose
+              ? {
+                  label: gt`Search threads`,
+                  onPress: () => openThreadSearch.current?.(),
+                }
+              : undefined
+          }
           className="absolute"
           style={
             floatingTabsEnabled

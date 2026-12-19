@@ -1,3 +1,4 @@
+import { SymbolView } from "./ui/AppSymbol";
 import { NativeThemeHost } from "./ui/NativeThemeHost.android";
 import { Box, ExtendedFloatingActionButton, Icon, Text } from "@expo/ui/jetpack-compose";
 import {
@@ -19,6 +20,7 @@ export function ScrollComposeButton(props: {
   readonly expanded: boolean;
   readonly onPress: () => void;
   readonly size?: number;
+  readonly search?: { readonly label: string; readonly onPress: () => void } | undefined;
   readonly className?: string;
   readonly style?: StyleProp<ViewStyle>;
 }) {
@@ -34,6 +36,7 @@ export function ScrollComposeButton(props: {
   const rememberWidth = ({ width }: { width: number }) => {
     setButtonWidth((previous) => Math.max(previous, width));
   };
+  const composeWidth = props.expanded ? buttonWidth * scale : fabSize;
   return (
     <View
       pointerEvents="box-none"
@@ -99,11 +102,33 @@ export function ScrollComposeButton(props: {
           right: 0,
           top: 0,
           bottom: 0,
-          width: props.expanded ? buttonWidth * scale : fabSize,
+          width: composeWidth,
           borderRadius: 16 * scale,
           overflow: "hidden",
         }}
       />
+      {props.search ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={props.search.label}
+          onPress={props.search.onPress}
+          android_ripple={{ foreground: true }}
+          className="absolute items-center justify-center overflow-hidden border border-header-border bg-header"
+          style={{
+            right: composeWidth + 8,
+            width: fabSize,
+            height: fabSize,
+            borderRadius: 16 * scale,
+          }}
+        >
+          <SymbolView
+            name="magnifyingglass"
+            size={iconSize}
+            tintColorClassName="accent-header-foreground"
+            type="monochrome"
+          />
+        </Pressable>
+      ) : null}
     </View>
   );
 }

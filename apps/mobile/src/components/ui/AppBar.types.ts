@@ -73,6 +73,8 @@ export interface AppBarSearch {
   readonly clearAccessibilityLabel?: string;
   /** Controlled open state. The owner then also handles back and the keyboard shortcut. */
   readonly active?: boolean;
+  /** Android: the caller provides its own button to open the search field. */
+  readonly hideTrigger?: boolean;
   readonly onOpen?: () => void;
   readonly onClose?: () => void;
 }

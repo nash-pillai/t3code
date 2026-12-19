@@ -1,5 +1,5 @@
 import { useGT } from "gt-react-native";
-import { useEffect, useRef, useState } from "react";
+import { use, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
 import { BackHandler, Keyboard, type TextInputInstance } from "react-native";
 
@@ -8,6 +8,7 @@ import { useWorkspaceConnectionState } from "../../../state/workspace";
 import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
 import { WorkspaceBrandTitle } from "./WorkspaceBrandTitle";
 import { useWorkspaceTabControls, useWorkspaceTabsSelector } from "./WorkspaceTabsContext";
+import { FabThreadSearchContext } from "../../home/FabScrollContext";
 import { useThreadSearchHistory } from "../../home/useThreadSearchHistory";
 import {
   workspaceListFilterIcon,
@@ -35,11 +36,22 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
   );
   const [searchOpen, setSearchOpen] = useState(false);
   const searching = searchOpen || search.value.length > 0;
-  const openSearch = () => {
-    sidebar?.onRequestVisibility();
+  const fabSearch = use(FabThreadSearchContext);
+  const revealSidebar = sidebar?.onRequestVisibility;
+  const openSearch = useCallback(() => {
+    revealSidebar?.();
     setSearchOpen(true);
+    searchInputRef.current?.focus();
     return true;
-  };
+  }, [revealSidebar]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes this header's existing search to its enclosing Threads FAB
+  useLayoutEffect(() => {
+    if (!fabSearch) return;
+    fabSearch.current = openSearch;
+    return () => {
+      fabSearch.current = null;
+    };
+  }, [fabSearch, openSearch]);
   useHardwareKeyboardCommand("focusSearch", openSearch);
 
   const closeSearch = () => {
@@ -84,6 +96,7 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
         placeholder: search.placeholder,
         accessibilityLabel: search.accessibilityLabel,
         active: searching,
+        hideTrigger: fabSearch !== null,
         onOpen: openSearch,
         onClose: closeSearch,
         onSubmit: () => searchHistory.remember(search.value),

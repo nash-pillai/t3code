@@ -131,6 +131,7 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
             ? {
                 accessibilityLabel: searchLabel,
                 active: searching,
+                hideTrigger: search.hideTrigger === true,
                 field: searchField,
                 onOpen: openSearch,
                 onClose: closeSearch,
@@ -215,7 +216,7 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
       embedded={props.sheet}
       hideBottomBorder={props.hideBottomBorder}
       actions={
-        search && !inline
+        search && !inline && !search.hideTrigger
           ? [
               {
                 accessibilityLabel: searchLabel,

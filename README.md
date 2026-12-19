@@ -29,7 +29,9 @@ It works with Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kir
 
 ## Fork customizations
 
-This is an unofficial T3 Code fork. The custom Linux desktop build is based on v0.1.16. The original twelve changes are available as individual feature branches and together. This list also covers later changes in the custom builds whose source is still local. [Upstream T3 Code](https://github.com/pingdotgg/t3code) · [Combined wishlist branch](https://github.com/nash-pillai/t3code/tree/wishlist/all-12)
+This is an unofficial T3 Code fork. The custom Linux desktop build is based on v0.1.16. The original twelve changes are available as individual feature branches and together. [Upstream T3 Code](https://github.com/pingdotgg/t3code) · [Combined wishlist branch](https://github.com/nash-pillai/t3code/tree/wishlist/all-12)
+
+Source for the current custom builds is available on the [Linux desktop branch](https://github.com/nash-pillai/t3code/tree/wishlist/v0.1.16) and the [Android branch](https://github.com/nash-pillai/t3code/tree/custom/android-thread-search).
 
 ### Threads, composer, and shortcuts
 

@@ -2,9 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AuthProvidersManageScope,
   AuthDiagnosticsReadScope,
-  USAGE_CONTRACT_VERSION,
   type EnvironmentId,
-  type UsageBucket,
   type UsageProviderKind,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
@@ -17,8 +15,11 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, mSource, useLocale, useMessages } from "gt-react";
 import { useState } from "react";
 
-import { mergeUsage, type EnvironmentUsage, type MergedUsage } from "@t3tools/shared/usageMerge";
-import { type EnvironmentUsageStatus } from "@t3tools/client-runtime/state/usage-selection";
+import type { MergedUsage } from "@t3tools/shared/usageMerge";
+import {
+  selectEnvironmentUsage,
+  type EnvironmentUsageStatus,
+} from "@t3tools/client-runtime/state/usage-selection";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentPresentations } from "./presentation";
 import { serverEnvironment } from "./server";
@@ -100,28 +101,6 @@ export interface UsageView {
   readonly refresh: (input?: UsageSummaryInput) => Promise<void>;
 }
 
-export function mergeAnsweredUsage(
-  environments: readonly EnvironmentUsageStatus[],
-  keepBucket?: (bucket: UsageBucket) => boolean,
-  includeThreads = false,
-): MergedUsage {
-  const answered: EnvironmentUsage[] = environments.flatMap(({ environmentId, label, summary }) =>
-    summary === null
-      ? []
-      : [
-          {
-            environmentId,
-            label,
-            summary:
-              keepBucket === undefined
-                ? summary
-                : { ...summary, buckets: summary.buckets.filter(keepBucket) },
-          },
-        ],
-  );
-  return mergeUsage(answered, USAGE_CONTRACT_VERSION, includeThreads);
-}
-
 const NO_HIDDEN_PROVIDERS: ReadonlySet<UsageProviderKind> = new Set();
 
 function sameSet<T>(a: ReadonlySet<T> | null, b: ReadonlySet<T> | null): boolean {
@@ -131,53 +110,6 @@ function sameSet<T>(a: ReadonlySet<T> | null, b: ReadonlySet<T> | null): boolean
     if (!b.has(value)) return false;
   }
   return true;
-}
-
-function withoutProviders(
-  environments: readonly EnvironmentUsageStatus[],
-  hiddenProviders: ReadonlySet<UsageProviderKind>,
-): readonly EnvironmentUsageStatus[] {
-  if (hiddenProviders.size === 0) return environments;
-  return environments.map((environment) =>
-    environment.summary === null
-      ? environment
-      : {
-          ...environment,
-          summary: {
-            ...environment.summary,
-            buckets: environment.summary.buckets.filter(
-              (bucket) => !hiddenProviders.has(bucket.provider),
-            ),
-            sources: environment.summary.sources.filter(
-              (source) => !hiddenProviders.has(source.fingerprint.provider),
-            ),
-          },
-        },
-  );
-}
-
-export function deriveUsageSelection(
-  environments: readonly EnvironmentUsageStatus[],
-  selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null,
-  hiddenProviders: ReadonlySet<UsageProviderKind>,
-  includeThreads: boolean,
-) {
-  const selectedEnvironments =
-    selectedEnvironmentIds === null
-      ? environments
-      : environments.filter((environment) => selectedEnvironmentIds.has(environment.environmentId));
-  return {
-    environments,
-    selectedEnvironmentIds,
-    hiddenProviders,
-    selectedEnvironments,
-    includeThreads,
-    merged: mergeAnsweredUsage(
-      withoutProviders(selectedEnvironments, hiddenProviders),
-      undefined,
-      includeThreads,
-    ),
-  };
 }
 
 export function useUsage(
@@ -202,7 +134,8 @@ export function useUsage(
   const derive = () => ({
     marked,
     locale,
-    ...deriveUsageSelection(
+    includeThreads,
+    ...selectEnvironmentUsage(
       marked.map((environment) =>
         environment.error === null ? environment : { ...environment, error: m(environment.error) },
       ),

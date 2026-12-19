@@ -6,9 +6,14 @@ import type {
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { codexRolloutHome, codexRolloutLines, findCodexRollout } from "./CodexRollout.ts";
 
 type Injection = Extract<OrchestrationV2HandoffPayload, { mode: "injected" }>;
+
+class HandoffReadError extends Schema.TaggedError<HandoffReadError>()("HandoffReadError", {
+  cause: Schema.Defect(),
+}) {}
 
 // Historical frames carry T3 item IDs in their text. Match the complete contiguous
 // sequence before trusting the header. A mention of the handoff in a reply is insufficient.
@@ -90,9 +95,10 @@ export const readCodexHandoff = Effect.fn("readCodexHandoff")(
     if (!file) return;
     const fs = yield* FileSystem.FileSystem;
     if ((yield* fs.stat(file)).type !== "File") return;
-    return yield* Effect.tryPromise((signal) =>
-      matchCodexHandoff(codexRolloutLines(fs, file), input.payload, signal),
-    );
+    return yield* Effect.tryPromise({
+      try: (signal) => matchCodexHandoff(codexRolloutLines(fs, file), input.payload, signal),
+      catch: (cause) => new HandoffReadError({ cause }),
+    });
   },
   (effect) =>
     effect.pipe(

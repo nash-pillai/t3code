@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, type RefObject } from "react";
+import { createContext, useContext, useLayoutEffect } from "react";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 
 export const FabScrollContext = createContext<
@@ -12,7 +12,9 @@ export function useFabScroll() {
 /** The New thread FAB's top edge, so the undo toast can sit above it instead of covering it. */
 export const FabTopContext = createContext<number | undefined>(undefined);
 
-export const FabThreadSearchContext = createContext<RefObject<(() => void) | null> | null>(null);
+export const FabThreadSearchContext = createContext<
+  ((openSearch: () => void) => () => void) | null
+>(null);
 
 export const FabSuppressionContext = createContext<(() => () => void) | undefined>(undefined);
 

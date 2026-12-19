@@ -41,6 +41,12 @@ import {
 export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidHomeFabLayout>) {
   const gt = useGT();
   const openThreadSearch = useRef<(() => void) | null>(null);
+  const registerThreadSearch = useCallback((open: () => void) => {
+    openThreadSearch.current = open;
+    return () => {
+      if (openThreadSearch.current === open) openThreadSearch.current = null;
+    };
+  }, []);
   const floatingTabsEnabled = useAndroidFloatingTabs();
   const insets = useSafeAreaInsets();
   const { appearance } = useAppearancePreferences();
@@ -127,7 +133,7 @@ export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidH
           <FabTopContext value={fabTop}>
             <FabSuppressionContext value={suppressionContext}>
               <FabThreadSearchContext
-                value={fabActive && searchBesideCompose ? openThreadSearch : null}
+                value={fabActive && searchBesideCompose ? registerThreadSearch : null}
               >
                 <SafeAreaInsetsContext value={contentInsets}>
                   {props.children}

@@ -36,7 +36,7 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
   );
   const [searchOpen, setSearchOpen] = useState(false);
   const searching = searchOpen || search.value.length > 0;
-  const fabSearch = use(FabThreadSearchContext);
+  const registerThreadSearch = use(FabThreadSearchContext);
   const revealSidebar = sidebar?.onRequestVisibility;
   const openSearch = useCallback(() => {
     revealSidebar?.();
@@ -45,13 +45,7 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
     return true;
   }, [revealSidebar]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes this header's existing search to its enclosing Threads FAB
-  useLayoutEffect(() => {
-    if (!fabSearch) return;
-    fabSearch.current = openSearch;
-    return () => {
-      fabSearch.current = null;
-    };
-  }, [fabSearch, openSearch]);
+  useLayoutEffect(() => registerThreadSearch?.(openSearch), [registerThreadSearch, openSearch]);
   useHardwareKeyboardCommand("focusSearch", openSearch);
 
   const closeSearch = () => {
@@ -96,7 +90,7 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
         placeholder: search.placeholder,
         accessibilityLabel: search.accessibilityLabel,
         active: searching,
-        hideTrigger: fabSearch !== null,
+        hideTrigger: registerThreadSearch !== null,
         onOpen: openSearch,
         onClose: closeSearch,
         onSubmit: () => searchHistory.remember(search.value),

@@ -1,7 +1,7 @@
 import * as NodeModule from "node:module";
 import { FabThreadSearchContext } from "../../home/FabScrollContext";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { act, createElement, useContext, useState, type ReactNode } from "react";
+import { act, createElement, useContext, useLayoutEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { AndroidHomeFabLayout } from "../../home/AndroidHomeFab.android";
@@ -393,8 +393,8 @@ it("puts thread search beside compose and routes its press to the existing searc
 
   const onSearch = vi.fn();
   function SearchFieldProbe() {
-    const search = useContext(FabThreadSearchContext);
-    if (search) search.current = onSearch;
+    const registerThreadSearch = useContext(FabThreadSearchContext);
+    useLayoutEffect(() => registerThreadSearch?.(onSearch), [registerThreadSearch]);
     return null;
   }
 

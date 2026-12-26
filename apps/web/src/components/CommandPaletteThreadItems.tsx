@@ -1,9 +1,12 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { findForMessageMatch, openThreadFindOnQuery } from "./chat/threadFindStore";
 import {
+  filterSearchableThreads,
+  groupProjectIdsByEnvironment,
   nextShownOrder,
   type EnvironmentThreadSearchMatch,
   type ShownOrder,
+  type ThreadSearchScope,
 } from "@t3tools/client-runtime/state/thread-search";
 import {
   foldSearchQuery,
@@ -37,6 +40,11 @@ import { buildThreadRouteParams } from "../threadRoutes";
 import { formatRelativeTimeLabel } from "../timestampFormat";
 import type { SidebarThreadSummary } from "../types";
 import { buildThreadActionItems, ITEM_ICON_CLASS } from "./CommandPalette.logic";
+import {
+  threadFilterValuesEqual,
+  type ThreadFilterOption,
+  type ThreadSwitcherFilters,
+} from "./CommandPaletteThreadFilters.logic";
 import { useEnvironmentLookups, useProjectLookups } from "./CommandPaletteLookups";
 import { ThreadCommandSubtitle } from "./ThreadCommandSubtitle";
 import {
@@ -45,6 +53,9 @@ import {
   ThreadSearchPullRequestNumber,
 } from "./ThreadStatusIndicators";
 import { threadOpens } from "~/state/threadOpens";
+
+const NO_PROJECT_FILTER = "none";
+const NO_FILTER_OPTIONS: ReadonlyArray<ThreadFilterOption> = [];
 
 type PaletteProviderEntry = Pick<
   ProviderInstanceEntry,
@@ -113,7 +124,10 @@ function PaletteThreadPullRequestNumber({ thread }: { thread: SidebarThreadSumma
   );
 }
 
-function useConnectedThreadSearch(query: string) {
+function useConnectedThreadSearch(
+  query: string,
+  projectIdsByEnvironment: ThreadSearchScope["projectIdsByEnvironment"],
+) {
   const { environments } = useEnvironments();
   const { projectEnvironmentLocationById } = useEnvironmentLookups();
   const environmentIds: ReadonlyArray<EnvironmentId> = environments
@@ -129,11 +143,10 @@ function useConnectedThreadSearch(query: string) {
           }),
         )
       : undefined;
-  return useThreadSearch(
-    environmentIds,
-    query,
-    environmentLabels === undefined ? {} : { environmentLabels },
-  );
+  return useThreadSearch(environmentIds, query, {
+    ...(environmentLabels === undefined ? {} : { environmentLabels }),
+    ...(projectIdsByEnvironment === undefined ? {} : { projectIdsByEnvironment }),
+  });
 }
 
 type PaletteActiveThread = {
@@ -148,8 +161,9 @@ type PaletteActiveThread = {
 function useThreadActionItems(input: {
   readonly activeThread: PaletteActiveThread | null;
   readonly runThread: (thread: SidebarThreadSummary) => Promise<void>;
+  readonly filters: ThreadSwitcherFilters | null;
 }) {
-  const { activeThread, runThread } = input;
+  const { activeThread, runThread, filters } = input;
   const messages = useMessages();
   const gt = useGT();
   const threads = usePaletteThreadShells();
@@ -159,9 +173,38 @@ function useThreadActionItems(input: {
     providerEntryByEnvironmentAndInstanceIdAtom,
   );
   const { projectByKey, projectIconFallbacksByKey } = useProjectLookups();
-  return buildThreadActionItems(
+  const matchesProject = (key: string) => {
+    if (!filters?.project) return true;
+    const project = projectByKey.get(key);
+    return project?.isScratch
+      ? threadFilterValuesEqual(filters.project, NO_PROJECT_FILTER)
+      : threadFilterValuesEqual(filters.project, key) ||
+          (project !== undefined && threadFilterValuesEqual(filters.project, project.title));
+  };
+  const projectIdsByEnvironment = filters?.project
+    ? groupProjectIdsByEnvironment(
+        [...projectByKey].flatMap(([key, project]) =>
+          matchesProject(key)
+            ? [{ environmentId: project.environmentId, projectId: project.id }]
+            : [],
+        ),
+      )
+    : undefined;
+  const filteredThreads =
+    filters?.project || filters?.model
+      ? threads.filter((thread) => {
+          const { instanceId, model } = thread.modelSelection;
+          return (
+            matchesProject(`${thread.environmentId}:${thread.projectId}`) &&
+            (!filters.model ||
+              threadFilterValuesEqual(filters.model, model) ||
+              threadFilterValuesEqual(filters.model, `${instanceId}/${model}`))
+          );
+        })
+      : threads;
+  const threadItems = buildThreadActionItems(
     {
-      threads,
+      threads: filteredThreads,
       ...(environments.length > 1
         ? {
             environmentLabelOf: (thread: (typeof threads)[number]) =>
@@ -213,6 +256,56 @@ function useThreadActionItems(input: {
     },
     messages,
   );
+  function threadFilterOptions(): {
+    projects: ReadonlyArray<ThreadFilterOption>;
+    models: ReadonlyArray<ThreadFilterOption>;
+  } {
+    const titleCounts = new Map<string, number>();
+    for (const project of projectByKey.values()) {
+      if (project.isScratch) continue;
+      const title = project.title.toLowerCase().normalize("NFC");
+      titleCounts.set(title, (titleCounts.get(title) ?? 0) + 1);
+    }
+    const projects = [...projectByKey].flatMap(([key, project]) => {
+      if (project.isScratch) return [];
+      const title = project.title.toLowerCase().normalize("NFC");
+      const machine = projectEnvironmentLocationById.get(project.environmentId)?.label;
+      return [
+        {
+          value: titleCounts.get(title) === 1 && title !== NO_PROJECT_FILTER ? project.title : key,
+          label: project.title,
+          ...(machine && environments.length > 1 ? { description: machine } : {}),
+        },
+      ];
+    });
+    if ([...projectByKey.values()].some((project) => project.isScratch)) {
+      projects.push({ value: NO_PROJECT_FILTER, label: gt`No project` });
+    }
+    const models = new Map<string, ThreadFilterOption>();
+    for (const thread of filterSearchableThreads(threads)) {
+      const { instanceId, model } = thread.modelSelection;
+      const value = `${instanceId}/${model}`;
+      if (models.has(value)) continue;
+      const entry = providerEntryByEnvironmentAndInstanceId.get(
+        `${thread.environmentId}:${instanceId}`,
+      );
+      models.set(value, {
+        value,
+        label: model,
+        description: entry?.displayName ?? instanceId,
+      });
+    }
+    return {
+      projects: projects.sort((a, b) => a.label.localeCompare(b.label)),
+      models: [...models.values()].sort((a, b) => a.label.localeCompare(b.label)),
+    };
+  }
+
+  const options =
+    filters === null
+      ? { projects: NO_FILTER_OPTIONS, models: NO_FILTER_OPTIONS }
+      : threadFilterOptions();
+  return { threadItems, projectIdsByEnvironment, ...options };
 }
 
 /**
@@ -223,11 +316,11 @@ export function useCommandPaletteThreadItems(input: {
   readonly activeThread: PaletteActiveThread | null;
   readonly threadSearchQuery: string;
   readonly hasInteractedWithResults?: boolean;
+  readonly filters: ThreadSwitcherFilters | null;
 }) {
-  const { activeThread, threadSearchQuery, hasInteractedWithResults = false } = input;
+  const { activeThread, threadSearchQuery, hasInteractedWithResults = false, filters } = input;
   const messages = useMessages();
   const navigate = useNavigate();
-  const messageSearch = useConnectedThreadSearch(threadSearchQuery);
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   // Ranking is relative to when the palette opened, so rows do not reorder as time passes.
   const [now] = useState(() => Date.now());
@@ -266,7 +359,12 @@ export function useCommandPaletteThreadItems(input: {
       params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
     });
   });
-  const threadItems = useThreadActionItems({ activeThread, runThread });
+  const { threadItems, projects, models, projectIdsByEnvironment } = useThreadActionItems({
+    activeThread,
+    runThread,
+    filters,
+  });
+  const messageSearch = useConnectedThreadSearch(threadSearchQuery, projectIdsByEnvironment);
 
   const itemByValue = new Map(threadItems.map((item) => [item.value, item]));
   const itemForMatch = (match: EnvironmentThreadSearchMatch) =>
@@ -309,7 +407,9 @@ export function useCommandPaletteThreadItems(input: {
 
   const order = nextShownOrder(
     shownOrder,
-    messageSearch.query,
+    filters === null
+      ? messageSearch.query
+      : JSON.stringify([messageSearch.query, filters.project, filters.model]),
     rankedMessageItems.map((item) => item.value),
     PALETTE_MESSAGE_LIMIT,
     { locked: hasInteractedWithResults || messageSearch.isSettled },
@@ -322,6 +422,8 @@ export function useCommandPaletteThreadItems(input: {
 
   return {
     threadItems,
+    projectOptions: projects,
+    modelOptions: models,
     threadMessageItems,
     now,
     isSearchPending: messageSearch.isPending,

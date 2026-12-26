@@ -274,6 +274,13 @@ import {
 } from "./CommandPaletteAddProject";
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
 import {
+  formatThreadFilter,
+  matchThreadFilterOptions,
+  parseThreadSwitcherQuery,
+  threadFilterValuesEqual,
+  type ThreadFilterOption,
+} from "./CommandPaletteThreadFilters.logic";
+import {
   CommandPaletteThreadQueryContext,
   useCommandPaletteThreadItems,
 } from "./CommandPaletteThreadItems";
@@ -555,6 +562,10 @@ function OpenCommandPaletteDialog(props: {
   const setQuery = (query: string) => dispatchSearch({ type: "query", query });
   const deferredQuery = useDeferredValue(query);
   const isActionsOnly = !props.threadsOnly && deferredQuery.startsWith(">");
+  const threadSwitcherQuery = props.threadsOnly ? parseThreadSwitcherQuery(query) : null;
+  const threadFilters = threadSwitcherQuery?.filters ?? null;
+  const hasThreadFilters = Boolean(threadFilters?.project || threadFilters?.model);
+  const deferredSwitcherText = useDeferredValue(threadSwitcherQuery?.text ?? "");
   const [highlightedItemValue, setHighlightedItemValue] = useState<string | null>(null);
   const [interactedSearchQuery, setInteractedSearchQuery] = useState<string | null>(null);
   const resultListRef = useRef<LegendListRef | null>(null);
@@ -684,7 +695,12 @@ function OpenCommandPaletteDialog(props: {
     query: deferredQuery,
   });
   const currentView = viewStack.at(-1)?.view ?? null;
-  const threadSearchQuery = currentView === null && !isActionsOnly ? deferredQuery : "";
+  const threadSearchQuery =
+    currentView === null && !isActionsOnly
+      ? props.threadsOnly
+        ? deferredSwitcherText
+        : deferredQuery
+      : "";
   const [previousThreadSearchQuery, setPreviousThreadSearchQuery] = useState(threadSearchQuery);
   if (previousThreadSearchQuery !== threadSearchQuery) {
     setPreviousThreadSearchQuery(threadSearchQuery);
@@ -1207,6 +1223,8 @@ function OpenCommandPaletteDialog(props: {
 
   const {
     threadItems: allThreadItems,
+    projectOptions: threadProjectOptions,
+    modelOptions: threadModelOptions,
     threadMessageItems,
     now: searchNow,
     isSearchPending: isThreadSearchPending,
@@ -1214,22 +1232,83 @@ function OpenCommandPaletteDialog(props: {
   } = useCommandPaletteThreadItems({
     activeThread: activeThread ?? null,
     threadSearchQuery,
+    filters: threadFilters,
     hasInteractedWithResults:
       threadSearchQuery.length > 0 && interactedSearchQuery === threadSearchQuery,
   });
+  const filterCompletion = threadSwitcherQuery?.completion;
+  const isFilterCompletion =
+    filterCompletion != null &&
+    (filterCompletion.kind === "mention" ||
+      filterCompletion.unclosedQuote ||
+      (!(filterCompletion.kind === "project" ? threadProjectOptions : threadModelOptions).some(
+        (option) => threadFilterValuesEqual(option.value, filterCompletion.value),
+      ) &&
+        (filterCompletion.kind !== "model" ||
+          !threadModelOptions.some((option) =>
+            threadFilterValuesEqual(option.label, filterCompletion.value),
+          ))));
+  const threadFilterGroups = isFilterCompletion
+    ? buildThreadFilterGroups(filterCompletion.start, filterCompletion.kind, filterCompletion.value)
+    : null;
+
+  function buildThreadFilterGroups(
+    start: number,
+    kind: "mention" | "project" | "model",
+    value: string,
+  ) {
+    const groups = [
+      { key: "project" as const, label: gt`Projects`, options: threadProjectOptions },
+      { key: "model" as const, label: gt`Models`, options: threadModelOptions },
+    ];
+    return groups.flatMap(({ key, label, options }) => {
+      if (kind !== "mention" && kind !== key) return [];
+      const matches = matchThreadFilterOptions(options, value);
+      if (matches.length === 0) return [];
+      return [
+        {
+          value: `thread-filter:${key}`,
+          label,
+          items: matches.map((option: ThreadFilterOption): CommandPaletteActionItem => ({
+            kind: "action",
+            value: `thread-filter:${key}:${option.value}`,
+            title: option.label,
+            searchTerms: [],
+            description: option.description,
+            icon:
+              key === "project" ? (
+                <FolderIcon className={ITEM_ICON_CLASS} />
+              ) : (
+                <BotIcon className={ITEM_ICON_CLASS} />
+              ),
+            keepOpen: true,
+            run: async () => {
+              setInteractedSearchQuery(null);
+              handleQueryChange(
+                `${query.slice(0, start)}${formatThreadFilter(key, option.value)} `,
+                null,
+              );
+            },
+          })),
+        },
+      ];
+    });
+  }
   // Recent means used recently: written in or opened, whichever is later. The
   // open thread would always lead that list, so it is left out.
   const activeThreadValue = activeThread
     ? `thread:${activeThread.environmentId}:${activeThread.id}`
     : null;
-  const recentThreadItems = allThreadItems
-    .filter((item) => item.value !== activeThreadValue)
+  const orderedThreadItems = allThreadItems
+    .filter((item) => hasThreadFilters || item.value !== activeThreadValue)
     .toSorted(
       (left, right) =>
         (right.threadSearch ? threadRecentUse(right.threadSearch) : 0) -
         (left.threadSearch ? threadRecentUse(left.threadSearch) : 0),
-    )
-    .slice(0, RECENT_THREAD_LIMIT);
+    );
+  const recentThreadItems = hasThreadFilters
+    ? orderedThreadItems
+    : orderedThreadItems.slice(0, RECENT_THREAD_LIMIT);
 
   const pushPaletteView = useStableCallback((view: CommandPaletteView): void => {
     viewGeneration.current += 1;
@@ -2239,10 +2318,14 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  const rootGroups = buildRootGroups(
-    { actionItems: props.threadsOnly ? [] : actionItems, recentThreadItems, actionUseCounts },
-    messages,
-  );
+  const rootGroups = hasThreadFilters
+    ? recentThreadItems.length > 0
+      ? [{ value: "recent-threads", label: gt`Threads`, items: recentThreadItems }]
+      : []
+    : buildRootGroups(
+        { actionItems: props.threadsOnly ? [] : actionItems, recentThreadItems, actionUseCounts },
+        messages,
+      );
   const sourceSelectionViewValue =
     addProjectEnvironmentId === null ? null : `sources:${addProjectEnvironmentId}`;
   const activeGroups =
@@ -2279,7 +2362,7 @@ function OpenCommandPaletteDialog(props: {
   const searchedGroups = filterCommandPaletteGroups(
     {
       activeGroups,
-      query: deferredQuery,
+      query: props.threadsOnly ? threadSearchQuery : deferredQuery,
       isInSubmenu: currentView !== null,
       threadsOnly: props.threadsOnly,
       actionUseCounts,
@@ -3109,7 +3192,7 @@ function OpenCommandPaletteDialog(props: {
           },
         ];
 
-  let displayedGroups: CommandPaletteView["groups"] = filteredGroups;
+  let displayedGroups: CommandPaletteView["groups"] = threadFilterGroups ?? filteredGroups;
   if (newProjectFlow !== null) {
     displayedGroups = [
       ...(newProjectMachineGroup ? [newProjectMachineGroup] : []),
@@ -3418,8 +3501,22 @@ function OpenCommandPaletteDialog(props: {
       return;
     }
 
-    // Virtualization may unmount the highlighted row; handle Enter directly instead of Base UI's click.
-    if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+    // Virtualization may unmount the highlighted row; handle selection directly.
+    if (
+      (event.key === "Enter" ||
+        (event.key === "Tab" && !event.shiftKey && threadFilterGroups !== null)) &&
+      !event.nativeEvent.isComposing &&
+      event.keyCode !== 229
+    ) {
+      if (
+        threadSwitcherQuery &&
+        threadFilterGroups === null &&
+        threadSwitcherQuery.text !== threadSearchQuery
+      ) {
+        (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
+        event.preventDefault();
+        return;
+      }
       const highlightedItem = findHighlightedCommandPaletteItem(
         displayedGroups,
         highlightedItemValue ?? firstItemValue ?? null,
@@ -3683,17 +3780,19 @@ function OpenCommandPaletteDialog(props: {
     ) : null;
 
   const footerActionLabel =
-    newProjectFlow !== null
-      ? highlightedItemValue === null
-        ? gt`Create`
-        : highlightedItemValue === newProjectPublishToggleValue
-          ? gt`Toggle`
-          : gt`Select`
-      : addProjectCloneFlow?.step === "repository"
-        ? (remoteProjectButtonLabel ?? gt`Continue`)
-        : !canSubmitBrowsePath || hasHighlightedBrowseItem
-          ? gt`Select`
-          : undefined;
+    threadFilterGroups !== null
+      ? gt`Complete filter`
+      : newProjectFlow !== null
+        ? highlightedItemValue === null
+          ? gt`Create`
+          : highlightedItemValue === newProjectPublishToggleValue
+            ? gt`Toggle`
+            : gt`Select`
+        : addProjectCloneFlow?.step === "repository"
+          ? (remoteProjectButtonLabel ?? gt`Continue`)
+          : !canSubmitBrowsePath || hasHighlightedBrowseItem
+            ? gt`Select`
+            : undefined;
 
   const footerTrailing = canOpenProjectFromFileManager ? (
     <CommandFooterAction
@@ -3712,6 +3811,10 @@ function OpenCommandPaletteDialog(props: {
     // still arrive below it.
     <span className="text-muted-foreground text-xs">
       <T>Searching messages…</T>
+    </span>
+  ) : props.threadsOnly ? (
+    <span className="text-muted-foreground text-xs">
+      {gt`Type ${{ trigger: "@" }} for filters`}
     </span>
   ) : null;
 

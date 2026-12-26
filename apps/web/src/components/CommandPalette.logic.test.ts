@@ -4,6 +4,7 @@ import type { Thread } from "../types";
 import { makeThreadFixture } from "../test-fixtures";
 import {
   buildProjectActionItems,
+  buildRootGroups,
   buildThreadActionItems,
   filterCommandPaletteGroups,
   reduceCommandPaletteUiState,
@@ -77,6 +78,40 @@ function makeThread(overrides: Partial<Thread> = {}): Thread {
 }
 
 describe("buildThreadActionItems", () => {
+  it("ranks frequent actions first and keeps stronger search matches above them", () => {
+    const action = (value: string, title: string) => ({
+      kind: "action" as const,
+      value,
+      searchTerms: [title],
+      title,
+      icon: null,
+      run: async () => undefined,
+    });
+    const alpha = action("action:alpha", "Open Alpha");
+    const beta = action("action:beta", "Open Beta");
+    const list = action("action:list", "Open Alpha List");
+    const actionItems = [alpha, list, beta];
+    const actionUseCounts = { [list.value]: 1, [beta.value]: 5 };
+    const rootGroups = buildRootGroups({
+      actionItems,
+      actionUseCounts,
+      recentThreadItems: [],
+    });
+    const matches = (query: string) =>
+      filterCommandPaletteGroups({
+        activeGroups: rootGroups,
+        actionUseCounts,
+        query,
+        isInSubmenu: false,
+        projectSearchItems: [],
+        threadSearchItems: [],
+      }).flatMap((group) => group.items.map((item) => item.value));
+
+    expect(matches("")).toEqual([beta.value, list.value, alpha.value]);
+    expect(matches("> open")).toEqual([beta.value, list.value, alpha.value]);
+    expect(matches("open alpha")).toEqual([alpha.value, list.value]);
+  });
+
   it("orders groups by their best match, so a strong thread is not under a weak action", () => {
     const action = (value: string, title: string) => ({
       kind: "action" as const,

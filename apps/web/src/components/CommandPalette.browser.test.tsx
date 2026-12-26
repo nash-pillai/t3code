@@ -12,6 +12,7 @@ import { installCommandPaletteCommands } from "../shortcuts/commandPaletteComman
 import { makeThreadFixture } from "../test-fixtures";
 import type { Project, Thread } from "../types";
 import { CommandPalette } from "./CommandPalette";
+import { COMMAND_PALETTE_ACTION_USE_KEY } from "./CommandPalette.logic";
 import { buildThreadActionPaletteItem } from "./CommandPaletteThreadActions";
 
 const entities = vi.hoisted(() => ({
@@ -56,6 +57,7 @@ function setup(state: Partial<typeof entities> = {}) {
   // Earlier browser test files share this origin's localStorage; a remembered project
   // that is not listed here hides the default "New thread in <project>" row.
   removeLocalStorageItem(LAST_USED_PROJECT_STORAGE_KEY);
+  removeLocalStorageItem(COMMAND_PALETTE_ACTION_USE_KEY);
   useCommandPaletteStore.setState(useCommandPaletteStore.getInitialState(), true);
   entities.projects = state.projects ?? [];
   entities.threads = state.threads ?? [];
@@ -78,6 +80,36 @@ function makeProject(title: string): Project {
 }
 
 describe("CommandPalette open intents", () => {
+  it("remembers an action selected with the keyboard or mouse across palette openings", async () => {
+    setup({ projects: [makeProject("Acme")] });
+    using _storedUses = {
+      [Symbol.dispose]: () => removeLocalStorageItem(COMMAND_PALETTE_ACTION_USE_KEY),
+    };
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+    const input = page.getByPlaceholder("Search commands, projects, and threads...");
+    const firstAction = page.getByRole("option").first();
+    const projectPicker = page.getByRole("option", { name: /^New thread in\.\.\./ });
+
+    openCommandPalette({});
+    await expect.element(firstAction).toHaveTextContent("New thread in Acme");
+    await userEvent.keyboard("{ArrowDown}{Escape}");
+    await expect.element(input).not.toBeInTheDocument();
+    openCommandPalette({});
+    await expect.element(firstAction).toHaveTextContent("New thread in Acme");
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await expect.element(page.getByPlaceholder("Search...")).toHaveFocus();
+    await userEvent.keyboard("{Escape}{Escape}");
+    await expect.element(input).not.toBeInTheDocument();
+
+    openCommandPalette({});
+    await expect.element(firstAction).toHaveTextContent("New thread in...");
+    await projectPicker.click();
+    await expect.element(page.getByPlaceholder("Search...")).toHaveFocus();
+    expect(JSON.parse(localStorage.getItem(COMMAND_PALETTE_ACTION_USE_KEY) ?? "{}")).toEqual({
+      "action:new-thread-in": 2,
+    });
+  });
+
   it("opens the snooze submenu directly and runs the selected preset", async () => {
     setup();
     await using _screen = await render(<CommandPalette>{null}</CommandPalette>);

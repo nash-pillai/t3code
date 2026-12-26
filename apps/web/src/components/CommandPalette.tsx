@@ -53,6 +53,7 @@ import {
   type DesktopWslState,
   type EnvironmentId,
   type FilesystemBrowseResult,
+  NonNegativeInt,
   SourceControlProviderKind,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   type Project,
@@ -107,11 +108,13 @@ import {
 } from "react";
 import type { LegendListRef } from "@legendapp/list/react";
 import { useAtomValue } from "@effect/atom-react";
+import * as Schema from "effect/Schema";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useActiveCopyReferenceTarget } from "../hooks/useActiveCopyReferenceTarget";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { copyActiveReference, resolveActiveReferenceCopyTarget } from "../lib/copyThreadReference";
@@ -218,6 +221,7 @@ import {
   browseInputEndPaddingClass,
   buildBrowseGroups,
   buildRootGroups,
+  COMMAND_PALETTE_ACTION_USE_KEY,
   buildLinkedThreadActionItems,
   buildCommandPaletteRows,
   enumerateCommandPaletteItems,
@@ -485,6 +489,9 @@ function CommandPaletteDialog(props: {
   );
 }
 
+const ActionUseCounts = Schema.Record(Schema.String, NonNegativeInt);
+const emptyActionUseCounts: typeof ActionUseCounts.Type = {};
+
 function OpenCommandPaletteDialog(props: {
   readonly threadsOnly: boolean;
   readonly openIntent: CommandPaletteOpenIntent | null;
@@ -502,6 +509,11 @@ function OpenCommandPaletteDialog(props: {
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { openChildSearch, setOpen } = props;
+  const [actionUseCounts, setActionUseCounts] = useLocalStorage(
+    COMMAND_PALETTE_ACTION_USE_KEY,
+    emptyActionUseCounts,
+    ActionUseCounts,
+  );
   const { environments } = useEnvironments();
   const setEnvironmentPinned = useSetEnvironmentPinned();
   const [workspaceFolder] = useState(() =>
@@ -2228,7 +2240,7 @@ function OpenCommandPaletteDialog(props: {
   }
 
   const rootGroups = buildRootGroups(
-    { actionItems: props.threadsOnly ? [] : actionItems, recentThreadItems },
+    { actionItems: props.threadsOnly ? [] : actionItems, recentThreadItems, actionUseCounts },
     messages,
   );
   const sourceSelectionViewValue =
@@ -2270,6 +2282,7 @@ function OpenCommandPaletteDialog(props: {
       query: deferredQuery,
       isInSubmenu: currentView !== null,
       threadsOnly: props.threadsOnly,
+      actionUseCounts,
       ...(!props.threadsOnly && deferredQuery.trim().length > 0
         ? {
             allOptions: {
@@ -3423,6 +3436,13 @@ function OpenCommandPaletteDialog(props: {
   function executeItem(item: CommandPaletteActionItem | CommandPaletteSubmenuItem): void {
     if (item.disabled) {
       return;
+    }
+
+    if (!props.threadsOnly && actionItems.some((action) => action.value === item.value)) {
+      setActionUseCounts((counts) => ({
+        ...counts,
+        [item.value]: (counts[item.value] ?? 0) + 1,
+      }));
     }
 
     if (item.kind === "submenu") {

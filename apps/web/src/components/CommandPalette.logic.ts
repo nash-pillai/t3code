@@ -565,11 +565,19 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
 
 type PaletteItem = CommandPaletteActionItem | CommandPaletteSubmenuItem;
 
+export const COMMAND_PALETTE_ACTION_USE_KEY = "t3:command-palette-action-use:v1";
+type ActionUseCounts = Readonly<Record<string, number>>;
+
+function actionUseCount(item: PaletteItem, counts: ActionUseCounts | undefined): number {
+  return item.disabled ? 0 : (counts?.[item.value] ?? 0);
+}
+
 function rankPaletteItem(
   item: PaletteItem,
   normalizedQuery: string,
   now: number,
   options: { readonly typos: boolean },
+  uses: number,
 ): {
   readonly score: number;
   readonly quality: number;
@@ -581,9 +589,14 @@ function rankPaletteItem(
   readonly pickedExactly?: boolean;
 } | null {
   const match = scorePaletteItem(item, normalizedQuery, now, options);
+  if (!match || (!item.secondary && uses === 0)) return match;
   // A row listed last in its group (a keybinding setting, the open thread)
   // does not decide where the group sits.
-  return match && item.secondary ? { ...match, groupQuality: 0 } : match;
+  return {
+    ...match,
+    ...(item.secondary ? { groupQuality: 0 } : {}),
+    score: match.score * (1 + (0.15 * uses) / (uses + 4)),
+  };
 }
 
 function scorePaletteItem(
@@ -614,6 +627,7 @@ export function filterCommandPaletteGroups(
     query: string;
     isInSubmenu: boolean;
     threadsOnly?: boolean;
+    actionUseCounts?: ActionUseCounts;
     /** Submenu options join the root search, and a submenu with no match falls back to it. */
     allOptions?: {
       readonly rootGroups: ReadonlyArray<CommandPaletteGroup>;
@@ -717,7 +731,14 @@ export function filterCommandPaletteGroups(
         limit: PALETTE_THREAD_LIMIT + secondaryCount + phraseValues.size,
       };
     }),
-    (item, options) => rankPaletteItem(item, normalizedQuery, now, options),
+    (item, options, group) =>
+      rankPaletteItem(
+        item,
+        normalizedQuery,
+        now,
+        options,
+        group.value === "actions" ? actionUseCount(item, input.actionUseCounts) : 0,
+      ),
   );
   const threadsMatch = ranked.some(({ group }) => group.value === "threads-search");
   const wholeNames: CommandPaletteGroup[] = [];
@@ -880,12 +901,21 @@ export function buildRootGroups(
   input: {
     actionItems: ReadonlyArray<CommandPaletteActionItem | CommandPaletteSubmenuItem>;
     recentThreadItems: ReadonlyArray<CommandPaletteActionItem>;
+    actionUseCounts?: ActionUseCounts;
   },
   resolve: MessageResolver = mSource,
 ): CommandPaletteGroup[] {
   const groups: CommandPaletteGroup[] = [];
   if (input.actionItems.length > 0) {
-    groups.push({ value: "actions", label: resolve(msg("Actions")), items: input.actionItems });
+    groups.push({
+      value: "actions",
+      label: resolve(msg("Actions")),
+      items: input.actionItems.toSorted(
+        (left, right) =>
+          actionUseCount(right, input.actionUseCounts) -
+          actionUseCount(left, input.actionUseCounts),
+      ),
+    });
   }
   if (input.recentThreadItems.length > 0) {
     groups.push({

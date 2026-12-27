@@ -1,8 +1,9 @@
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it, vi } from "@effect/vitest";
 
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   indexUsageThreads,
+  makeUsageDayFormatter,
   preAggregateFileRecords,
   resolveModelAliases,
   UsageAggregator,
@@ -142,7 +143,6 @@ describe("UsageAggregator", () => {
       const result = aggregator.finish();
       const expected = aggregate([{ ...copies[0]!, ...merged }]).buckets[0];
 
-      expect(result.duplicatesDropped).toBe(3);
       expect(result.buckets).toEqual([{ ...expected, sourcePath: "0.jsonl" }]);
     }
   });
@@ -171,13 +171,29 @@ describe("UsageAggregator", () => {
     ]);
   });
 
-  it("counts tokens but not cost for a model with no rate", () => {
+  it("keeps reported costs separate from cache savings coverage without a model rate", () => {
     const result = aggregate([record({ model: "kimi-k3" })]);
 
     expect(result.buckets[0]?.costUsd).toBe(0);
     expect(result.buckets[0]?.costSource).toBe("unpriced");
     expect(result.buckets[0]?.unpricedRecords).toBe(1);
     expect(result.buckets[0]?.totals.outputTokens).toBe(50);
+
+    const reported = record({ model: "kimi-k3", reportedCostUsd: 2 });
+    const rows = [reported, { ...reported, rateModel: "claude-fable-5" }];
+    const options = { timeZone: "UTC", rates, sinceDay: "2026-08-01", untilDay: "2026-08-31" };
+    const cached = new UsageAggregator(options);
+    for (const entry of preAggregateFileRecords(rows, options).buckets) {
+      cached.addPreAggregated(entry);
+    }
+    const direct = aggregate(rows).buckets;
+    expect(cached.finish().buckets).toEqual(direct);
+    expect(direct[0]).toMatchObject({
+      costUsd: 4,
+      unpricedRecords: 0,
+      pricedCachedInputTokens: 1000,
+      cacheSavingsUsd: expect.closeTo(0.009),
+    });
   });
 
   it("folds a mapped model into its target and prices it there", () => {
@@ -254,8 +270,7 @@ it("splits only the filtered, deduplicated records and their final prices", () =
     record({ model: "unknown-model" }),
   ])
     aggregator.add(r);
-  const { buckets, duplicatesDropped } = aggregator.finish();
-  expect(duplicatesDropped).toBe(1);
+  const { buckets } = aggregator.finish();
   expect(buckets).toHaveLength(2);
   const priced = buckets.find((b) => b.model === a.model);
   expect(priced?.threads).toHaveLength(2);
@@ -271,4 +286,41 @@ it("splits only the filtered, deduplicated records and their final prices", () =
   expect(buckets.find((b) => b.model === "unknown-model")?.threads).toMatchObject([
     { thread, records: 1, unpricedRecords: 1, costUsd: 0 },
   ]);
+});
+
+describe("makeUsageDayFormatter", () => {
+  it("reuses Intl results across a non-UTC day", () => {
+    const dayStart = Date.UTC(2026, 9, 14);
+    const timestamps = Array.from({ length: 96 }, (_, i) => dayStart + i * 15 * 60 * 1000 + 1000);
+    const toDay = makeUsageDayFormatter("America/New_York");
+    using format = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts");
+    const labels = timestamps.map(toDay);
+    expect(new Set(labels)).toEqual(new Set(["2026-10-13", "2026-10-14"]));
+    expect(format.mock.calls.length).toBeGreaterThan(0);
+    expect(format.mock.calls.length).toBeLessThanOrEqual(8);
+  });
+
+  it("keeps exact labels when a clock rollback crosses back over midnight", () => {
+    // St. John's fell back from 00:01 to 23:01 on 2010-11-07, re-entering November 6.
+    const toDay = makeUsageDayFormatter("America/St_Johns");
+    expect(toDay(Date.parse("2010-11-07T02:35:00Z"))).toBe("2010-11-06");
+    expect(toDay(Date.parse("2010-11-07T02:00:00Z"))).toBe("2010-11-06");
+    expect(toDay(Date.parse("2010-11-07T02:30:30Z"))).toBe("2010-11-07");
+  });
+});
+
+it("counts a forked session's shared usage once, as T3 Code's when it ran either fork", () => {
+  const aggregator = new UsageAggregator({
+    timeZone: "UTC",
+    sinceDay: "2026-08-01",
+    untilDay: "2026-08-31",
+    rates,
+    t3Sessions: new Set(["t3-fork"]),
+  });
+  aggregator.add(record({ sessionId: "original", dedupeKey: "shared" }));
+  aggregator.add(record({ sessionId: "t3-fork", dedupeKey: "shared" }));
+  aggregator.add(record({ sessionId: "elsewhere", dedupeKey: "own" }));
+  const [bucket] = aggregator.finish().buckets;
+  expect(bucket?.records).toBe(2);
+  expect(bucket?.t3CostUsd).toBeCloseTo(bucket!.costUsd / 2);
 });

@@ -64,6 +64,8 @@ export function createArchivedThreadSnapshotsAtomFamily<E>(options: {
       let error: string | null = null;
       let isLoading = false;
 
+      if (environmentKey === "") return { snapshots, error, isLoading };
+
       for (const environmentId of parseArchivedThreadsEnvironmentKey(environmentKey)) {
         const result = get(options.getSnapshotAtom(environmentId));
         isLoading ||= result.waiting;

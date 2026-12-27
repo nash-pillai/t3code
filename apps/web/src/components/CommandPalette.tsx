@@ -565,7 +565,10 @@ function OpenCommandPaletteDialog(props: {
   const isActionsOnly = !props.threadsOnly && deferredQuery.startsWith(">");
   const threadSwitcherQuery = props.threadsOnly ? parseThreadSwitcherQuery(query) : null;
   const threadFilters = threadSwitcherQuery?.filters ?? null;
-  const hasThreadFilters = Boolean(threadFilters?.project || threadFilters?.model);
+  const hasThreadFilters = Boolean(
+    threadFilters &&
+    (threadFilters.project || threadFilters.model || threadFilters.archive !== "active"),
+  );
   const deferredSwitcherText = useDeferredValue(threadSwitcherQuery?.text ?? "");
   const [highlight] = useState(createPaletteHighlight);
   const setHighlightedItemValue = (value: string | null) => highlight.setState({ value });
@@ -1242,6 +1245,8 @@ function OpenCommandPaletteDialog(props: {
     now: searchNow,
     isSearchPending: isThreadSearchPending,
     isSearchFailed: isThreadSearchFailed,
+    isArchiveLoading,
+    isArchiveFailed,
   } = useCommandPaletteThreadItems({
     activeThread: activeThread ?? null,
     threadSearchQuery,
@@ -1271,6 +1276,14 @@ function OpenCommandPaletteDialog(props: {
     value: string,
   ) {
     const groups = [
+      {
+        key: "scope" as const,
+        label: gt`Thread scope`,
+        options: [
+          { value: "archived", label: gt`Archived threads` },
+          { value: "all", label: gt`All threads` },
+        ],
+      },
       { key: "project" as const, label: gt`Projects`, options: threadProjectOptions },
       { key: "model" as const, label: gt`Models`, options: threadModelOptions },
     ];
@@ -1291,14 +1304,16 @@ function OpenCommandPaletteDialog(props: {
             icon:
               key === "project" ? (
                 <FolderIcon className={ITEM_ICON_CLASS} />
-              ) : (
+              ) : key === "model" ? (
                 <BotIcon className={ITEM_ICON_CLASS} />
+              ) : (
+                <MessageSquareIcon className={ITEM_ICON_CLASS} />
               ),
             keepOpen: true,
             run: async () => {
               setInteractedSearchQuery(null);
               handleQueryChange(
-                `${query.slice(0, start)}${formatThreadFilter(key, option.value)} `,
+                `${query.slice(0, start)}${key === "scope" ? `@${option.value}` : formatThreadFilter(key, option.value)} `,
                 null,
               );
             },
@@ -3952,6 +3967,11 @@ function OpenCommandPaletteDialog(props: {
           <T>Loading folders...</T>
         </div>
       ) : null}
+      {isArchiveFailed ? (
+        <div role="status" className="px-4 py-2 text-sm text-muted-foreground">
+          <T>Could not load archived threads.</T>
+        </div>
+      ) : null}
       <CommandPaletteThreadQueryContext value={threadSearchQuery}>
         <CommandPaletteVirtualizedResults
           rows={resultRows.rows}
@@ -3983,11 +4003,13 @@ function OpenCommandPaletteDialog(props: {
                   ? {
                       emptyStateMessage: gt`Press Enter to create this folder and add it as a project.`,
                     }
-                  : isThreadSearchPending
-                    ? { emptyStateMessage: gt`Searching thread messages…` }
-                    : isThreadSearchFailed
-                      ? { emptyStateMessage: gt`Couldn't search thread messages.` }
-                      : {})}
+                  : isArchiveLoading
+                    ? { emptyStateMessage: gt`Loading archived threads` }
+                    : isThreadSearchPending
+                      ? { emptyStateMessage: gt`Searching thread messages…` }
+                      : isThreadSearchFailed
+                        ? { emptyStateMessage: gt`Couldn't search thread messages.` }
+                        : {})}
         />
       </CommandPaletteThreadQueryContext>
     </CommandPaletteContent>

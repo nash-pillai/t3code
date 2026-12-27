@@ -177,20 +177,18 @@ export function threadTitleMatchesQuery(title: string, query: string): boolean {
   return words.every((word) => folded.includes(word));
 }
 
-/**
- * Filters a thread list to top-level searchable conversations: excludes archived
- * threads, subagents, remote delegates (`delegatedFrom`), side chats, workflow
- * steps, and departed handoff copies.
- */
+export type ThreadArchiveScope = "active" | "archived" | "all";
+
+/** Filters a thread list to top-level searchable conversations in the requested archive scope. */
 export function filterSearchableThreads<
   T extends Pick<EnvironmentThreadShell, "archivedAt" | "lineage"> & {
     readonly delegatedFrom?: EnvironmentThreadShell["delegatedFrom"] | undefined;
     readonly handoff?: EnvironmentThreadShell["handoff"] | undefined;
   },
->(threads: ReadonlyArray<T>): T[] {
+>(threads: ReadonlyArray<T>, archiveScope: ThreadArchiveScope = "active"): T[] {
   return threads.filter(
     (thread) =>
-      thread.archivedAt === null &&
+      (thread.archivedAt === null ? archiveScope !== "archived" : archiveScope !== "active") &&
       thread.handoff?.state !== "departed" &&
       thread.delegatedFrom == null &&
       isListedThreadLineage(thread.lineage),

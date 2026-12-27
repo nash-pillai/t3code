@@ -20,7 +20,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import * as Atom from "effect/reactivity/Atom";
-import { MessageSquareIcon } from "lucide-react";
+import { ArchiveIcon, MessageSquareIcon } from "lucide-react";
 import { createContext, use, useState } from "react";
 import { useGT, useMessages } from "gt-react";
 
@@ -29,6 +29,8 @@ import {
   deriveProviderInstanceEntries,
   type ProviderInstanceEntry,
 } from "../providerInstances";
+import { presentThreadShell, scopeProject } from "@t3tools/client-runtime/state/shell";
+import { useArchivedThreadSnapshots } from "../lib/archivedThreadsState";
 import { readThreadShell, usePaletteThreadShells } from "../state/entities";
 import { useEnvironments } from "../state/environments";
 import { environmentPresentations } from "../state/presentation";
@@ -168,12 +170,42 @@ function useThreadActionItems(input: {
   const { activeThread, runThread, filters } = input;
   const messages = useMessages();
   const gt = useGT();
-  const threads = usePaletteThreadShells();
+  const liveThreads = usePaletteThreadShells();
+  const { environments } = useEnvironments();
+  const archiveScope = filters?.archive ?? "active";
+  const archive = useArchivedThreadSnapshots(
+    archiveScope === "active"
+      ? []
+      : environments
+          .filter((environment) => environment.connection.phase === "connected")
+          .map((environment) => environment.environmentId),
+  );
+  const archivedThreads = archive.snapshots.flatMap(({ environmentId, snapshot }) =>
+    snapshot.threads.map((thread) => presentThreadShell(environmentId, thread)),
+  );
+  const threads =
+    archiveScope === "active"
+      ? liveThreads
+      : archiveScope === "archived"
+        ? archivedThreads
+        : [...liveThreads, ...archivedThreads];
   const { projectEnvironmentLocationById } = useEnvironmentLookups();
   const providerEntryByEnvironmentAndInstanceId = useAtomValue(
     providerEntryByEnvironmentAndInstanceIdAtom,
   );
-  const { projectByKey, projectIconFallbacksByKey } = useProjectLookups();
+  const { projectByKey: liveProjects, projectIconFallbacksByKey } = useProjectLookups();
+  const projectByKey =
+    archive.snapshots.length === 0
+      ? liveProjects
+      : new Map([
+          ...archive.snapshots.flatMap(({ environmentId, snapshot }) =>
+            snapshot.projects.map(
+              (project) =>
+                [`${environmentId}:${project.id}`, scopeProject(environmentId, project)] as const,
+            ),
+          ),
+          ...liveProjects,
+        ]);
   const matchesProject = (key: string) => {
     if (!filters?.project) return true;
     const project = projectByKey.get(key);
@@ -206,6 +238,7 @@ function useThreadActionItems(input: {
   const threadItems = buildThreadActionItems(
     {
       threads: filteredThreads,
+      archiveScope,
       ...(projectEnvironmentLocationById.size > 1
         ? {
             environmentLabelOf: (thread: (typeof threads)[number]) =>
@@ -215,7 +248,15 @@ function useThreadActionItems(input: {
       ...(activeThread ? { activeThread } : {}),
       projectByKey,
       icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
-      renderLeadingContent: (thread) => <ThreadRowLeadingStatus thread={thread} />,
+      renderLeadingContent: (thread) =>
+        thread.archivedAt === null ? (
+          <ThreadRowLeadingStatus thread={thread} />
+        ) : (
+          <ArchiveIcon
+            className="size-3.5 text-muted-foreground"
+            aria-label={gt`Archived thread`}
+          />
+        ),
       renderTrailingContent: (thread) => (
         <>
           <PaletteThreadPullRequestNumber thread={thread} />
@@ -283,7 +324,7 @@ function useThreadActionItems(input: {
       projects.push({ value: NO_PROJECT_FILTER, label: gt`No project` });
     }
     const models = new Map<string, ThreadFilterOption>();
-    for (const thread of filterSearchableThreads(threads)) {
+    for (const thread of filterSearchableThreads(threads, archiveScope)) {
       const { instanceId, model } = thread.modelSelection;
       const value = `${instanceId}/${model}`;
       if (models.has(value)) continue;
@@ -306,7 +347,7 @@ function useThreadActionItems(input: {
     filters === null
       ? { projects: NO_FILTER_OPTIONS, models: NO_FILTER_OPTIONS }
       : threadFilterOptions();
-  return { threadItems, projectIdsByEnvironment, ...options };
+  return { threadItems, projectIdsByEnvironment, archive, ...options };
 }
 
 /**
@@ -360,12 +401,15 @@ export function useCommandPaletteThreadItems(input: {
       params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
     });
   });
-  const { threadItems, projects, models, projectIdsByEnvironment } = useThreadActionItems({
+  const { threadItems, projects, models, projectIdsByEnvironment, archive } = useThreadActionItems({
     activeThread,
     runThread,
     filters,
   });
-  const messageSearch = useConnectedThreadSearch(threadSearchQuery, projectIdsByEnvironment);
+  const messageSearch = useConnectedThreadSearch(
+    filters?.archive === "archived" ? "" : threadSearchQuery,
+    projectIdsByEnvironment,
+  );
 
   const itemByValue = new Map(threadItems.map((item) => [item.value, item]));
   const itemForMatch = (match: EnvironmentThreadSearchMatch) =>
@@ -411,7 +455,7 @@ export function useCommandPaletteThreadItems(input: {
     shownOrder,
     filters === null
       ? messageSearch.query
-      : JSON.stringify([messageSearch.query, filters.project, filters.model]),
+      : JSON.stringify([messageSearch.query, filters.project, filters.model, filters.archive]),
     rankedMessageItems.map((item) => item.value),
     PALETTE_MESSAGE_LIMIT,
     {
@@ -436,5 +480,7 @@ export function useCommandPaletteThreadItems(input: {
     now,
     isSearchPending: messageSearch.isPending,
     isSearchFailed: messageSearch.failed,
+    isArchiveLoading: archive.isLoading,
+    isArchiveFailed: archive.error !== null,
   };
 }

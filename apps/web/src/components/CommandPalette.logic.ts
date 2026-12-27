@@ -16,6 +16,7 @@ import {
 } from "@t3tools/shared/paletteSearch";
 import {
   filterSearchableThreads,
+  type ThreadArchiveScope,
   insertLead,
   threadSearchSubject,
 } from "@t3tools/client-runtime/state/thread-search";
@@ -493,6 +494,7 @@ export type BuildThreadActionItemsThread = Pick<
 export function buildThreadActionItems<TThread extends BuildThreadActionItemsThread>(
   input: {
     threads: ReadonlyArray<TThread>;
+    archiveScope?: ThreadArchiveScope;
     activeThread?: Pick<Thread, "environmentId" | "id">;
     projectByKey: ReadonlyMap<string, Pick<Project, "title"> & { readonly isScratch?: boolean }>;
     icon: ReactNode;
@@ -506,7 +508,7 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
   resolve: MessageResolver = mSource,
 ): CommandPaletteActionItem[] {
   // Callers order these: recents by last use, search results by rank.
-  const visibleThreads = filterSearchableThreads(input.threads);
+  const visibleThreads = filterSearchableThreads(input.threads, input.archiveScope);
 
   return visibleThreads.map((thread) => {
     const project = input.projectByKey.get(`${thread.environmentId}:${thread.projectId}`);

@@ -34,7 +34,7 @@ The [desktop branch](https://github.com/nash-pillai/t3code/tree/desktop) ships a
 ### Threads, composer, and shortcuts
 
 - **Active-thread actions.** Snooze, rename, archive, and delete from the command palette or assign a keybinding to each. The snooze shortcut opens the same preset menu as the palette, including the custom-time option.
-- **Thread-only switcher.** Search threads in a dedicated palette with recent threads shown first. Type `@` to complete a project or model filter from the keyboard. The default is `Ctrl+Alt+K` on Linux and Windows and `Cmd+Option+K` on macOS.
+- **Thread-only switcher.** Search threads in a dedicated palette with recent threads shown first. Type `@` to complete filters from the keyboard. Combine project and model filters with `@archived` to find archived threads or `@all` to search both active and archived threads. The default is `Ctrl+Alt+K` on Linux and Windows and `Cmd+Option+K` on macOS.
 - **Command palette ranking.** Frequently used actions appear higher in the palette.
 - **Bulk archive.** Shift-click to select a range of threads, then archive the selection.
 - **Settings shortcuts.** Bind any Settings page directly. Opening Keybindings this way focuses its filter.

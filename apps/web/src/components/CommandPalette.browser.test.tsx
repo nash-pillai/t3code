@@ -1,5 +1,11 @@
 import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  EnvironmentId,
+  NonNegativeInt,
+  PositiveInt,
+  ProjectId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -10,7 +16,9 @@ import { useCommandPaletteStore } from "../commandPaletteStore";
 import { LAST_USED_PROJECT_STORAGE_KEY } from "../hooks/useHandleNewThread";
 import { removeLocalStorageItem } from "../hooks/useLocalStorage";
 import { installCommandPaletteCommands } from "../shortcuts/commandPaletteCommands";
-import { makeThreadFixture } from "../test-fixtures";
+import type { ArchivedSnapshotEntry } from "@t3tools/client-runtime/state/threads";
+import * as DateTime from "effect/DateTime";
+import { makeThreadProjectionFixture, makeThreadFixture } from "../test-fixtures";
 import type { Project, Thread } from "../types";
 import { CommandPalette } from "./CommandPalette";
 import { COMMAND_PALETTE_ACTION_USE_KEY, filterCommandPaletteGroups } from "./CommandPalette.logic";
@@ -20,6 +28,7 @@ const entities = vi.hoisted(() => ({
   projects: [] as ReadonlyArray<Project>,
   threads: [] as ReadonlyArray<Thread>,
   activeThread: undefined as Thread | undefined,
+  archive: null as ArchivedSnapshotEntry | null,
   handleNewThread: vi.fn(async () => undefined),
   preloadThreadPullRequestsPanel: vi.fn(),
 }));
@@ -53,6 +62,39 @@ vi.mock("../hooks/useHandleNewThread", async (original) => {
     }),
   };
 });
+vi.mock("../state/environments", async (original) => {
+  const actual = await original<typeof import("../state/environments")>();
+  return {
+    ...actual,
+    useEnvironments: () => {
+      const state = actual.useEnvironments();
+      return entities.archive === null
+        ? state
+        : {
+            ...state,
+            environments: [
+              {
+                environmentId: entities.archive.environmentId,
+                label: "Local",
+                connection: { phase: "connected" },
+                entry: { target: { _tag: "PrimaryConnectionTarget" } },
+                serverConfig: null,
+              },
+            ],
+          };
+    },
+  };
+});
+vi.mock("../lib/archivedThreadsState", async (original) => ({
+  ...(await original<typeof import("../lib/archivedThreadsState")>()),
+  useArchivedThreadSnapshots: (ids: readonly EnvironmentId[]) => ({
+    snapshots:
+      entities.archive && ids.includes(entities.archive.environmentId) ? [entities.archive] : [],
+    error: null,
+    isLoading: false,
+    refresh: () => undefined,
+  }),
+}));
 vi.mock("../state/entities", async (original) => ({
   ...(await original<typeof import("../state/entities")>()),
   useProjects: () => entities.projects,
@@ -71,6 +113,7 @@ function setup(state: Partial<typeof entities> = {}) {
   entities.projects = state.projects ?? [];
   entities.threads = state.threads ?? [];
   entities.activeThread = state.activeThread;
+  entities.archive = state.archive ?? null;
   entities.handleNewThread.mockClear();
   entities.preloadThreadPullRequestsPanel.mockClear();
 }
@@ -293,6 +336,89 @@ describe("CommandPalette open intents", () => {
       .toBeVisible();
     await userEvent.keyboard("{Enter}");
     await expect.poll(() => screen.router!.state.location.pathname).toBe("/local/dashboard");
+  });
+
+  it("combines archived and all scopes with title, project, and model filters", async () => {
+    const project = makeProject("Acme");
+    const environmentId = project.environmentId;
+    const archivedId = ThreadId.make("archived-release");
+    const archived = {
+      ...makeThreadProjectionFixture().thread,
+      projectId: project.id,
+      id: archivedId,
+      title: "Archived release notes",
+      archivedAt: DateTime.makeUnsafe("2026-11-01T00:00:00Z"),
+      activeRunId: null,
+      latestRunId: null,
+      status: "idle" as const,
+      pendingRuntimeRequest: null,
+      latestVisibleMessage: null,
+      latestUserMessageAt: null,
+      hasActionableProposedPlan: false,
+      itemCount: 0,
+      visibleItemCount: 0,
+    };
+    setup({
+      projects: [project],
+      threads: [
+        makeThreadFixture({
+          id: ThreadId.make("current-release"),
+          projectId: project.id,
+          environmentId,
+          title: "Current release notes",
+        }),
+        makeThreadFixture({
+          id: ThreadId.make("other-release"),
+          projectId: project.id,
+          environmentId,
+          title: "Other release notes",
+          modelSelection: { instanceId: ProviderInstanceId.make("claude"), model: "sonnet" },
+        }),
+      ],
+      archive: {
+        environmentId,
+        snapshot: {
+          schemaVersion: PositiveInt.make(1),
+          snapshotSequence: NonNegativeInt.make(0),
+          projects: [],
+          threads: [archived],
+        },
+      },
+    });
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    await using screen = await render(<CommandPalette>{null}</CommandPalette>, { router: "/" });
+    using commands = new DisposableStack();
+    commands.defer(
+      installCommandPaletteCommands(screen.router!, {
+        keybindings: () =>
+          compileResolvedKeybindingsConfig([{ key: "mod+alt+k", command: "threadPicker.toggle" }]),
+      }),
+    );
+
+    await userEvent.keyboard("{Control>}{Alt>}k{/Alt}{/Control}");
+    const input = page.getByPlaceholder("Search threads");
+    const archivedRow = page.getByRole("option", { name: /Archived release notes/ });
+    const currentRow = page.getByRole("option", { name: /^Current release notes/ });
+    const otherRow = page.getByRole("option", { name: /^Other release notes/ });
+    await expect.element(currentRow).toBeVisible();
+    await expect.element(archivedRow).not.toBeInTheDocument();
+
+    await input.fill("@arch");
+    await expect.element(page.getByRole("option", { name: "Archived threads" })).toBeVisible();
+    await userEvent.keyboard("{Tab}");
+    await expect.element(input).toHaveValue("@archived ");
+    await input.fill("release project:Acme @ARCHIVED model:codex/gpt-5.4");
+    await expect.element(archivedRow).toBeVisible();
+    await expect.element(currentRow).not.toBeInTheDocument();
+
+    await input.fill("@all release project:Acme model:codex/gpt-5.4");
+    await expect.element(archivedRow).toBeVisible();
+    await expect.element(currentRow).toBeVisible();
+    await expect.element(otherRow).not.toBeInTheDocument();
+    await input.fill("@archived release");
+    await expect.element(archivedRow).toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => screen.router!.state.location.pathname).toBe("/local/archived-release");
   });
 
   it("opens a searched project's latest listed thread, not a newer subagent, delegated task, or parked thread", async () => {

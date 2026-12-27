@@ -1,8 +1,11 @@
+import type { ThreadArchiveScope } from "@t3tools/client-runtime/state/thread-search";
+
 type FilterKind = "project" | "model";
 
 export interface ThreadSwitcherFilters {
   readonly project: string;
   readonly model: string;
+  readonly archive: ThreadArchiveScope;
 }
 
 interface FilterCompletion {
@@ -23,7 +26,11 @@ export function parseThreadSwitcherQuery(query: string): {
   readonly filters: ThreadSwitcherFilters;
   readonly completion: FilterCompletion | null;
 } {
-  const filters = { project: "", model: "" };
+  const filters: { project: string; model: string; archive: ThreadArchiveScope } = {
+    project: "",
+    model: "",
+    archive: "active",
+  };
   let completion: FilterCompletion | null = null;
   let text = "";
   let end = 0;
@@ -35,6 +42,13 @@ export function parseThreadSwitcherQuery(query: string): {
     const value = match[2]?.replace(/\\(["\\])/gu, "$1") ?? match[4] ?? match[5] ?? "";
     const start = match.index;
     const tokenEnd = start + match[0].length;
+    const mention = match[5]?.toLowerCase();
+    if (mention === "archived" || mention === "all") {
+      filters.archive = mention;
+      text += query.slice(end, start);
+      end = tokenEnd;
+      continue;
+    }
     if (kind === undefined && tokenEnd !== query.length) continue;
     text += query.slice(end, start);
     end = tokenEnd;

@@ -66,6 +66,15 @@ vi.mock("@effect/atom-react", async (original) => ({
   useAtomValue: (atom: unknown) =>
     atom === primaryServerKeybindingsAtom ? DEFAULT_RESOLVED_KEYBINDINGS : [],
 }));
+vi.mock("../lib/archivedThreadsState", async (original) => ({
+  ...(await original<typeof import("../lib/archivedThreadsState")>()),
+  useArchivedThreadSnapshots: () => ({
+    snapshots: [],
+    isLoading: false,
+    error: null,
+    refresh: () => undefined,
+  }),
+}));
 vi.mock("./ProjectFavicon", async (original) => ({
   ...(await original<typeof import("./ProjectFavicon")>()),
   ProjectFavicon: () => null,

@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
-import { CommandId, type EnvironmentId, type ScheduledTaskUpsertInput } from "@t3tools/contracts";
+import { CommandId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type ScheduledTaskUpsertInput } from "@t3tools/contracts/scheduledTask";
 import { T, useGT, useMessages } from "gt-react";
 import { useId, useImperativeHandle, useRef, useState, type MouseEvent, type Ref } from "react";
 import { randomUUID } from "~/lib/utils";

@@ -4,14 +4,14 @@ import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
   ASSISTANT_CITATION_MAX_COMMENT_LENGTH,
   AssistantCitation,
-  MessageId,
   type CodexResponseAnnotation,
-  type EnvironmentId,
+} from "@t3tools/contracts/assistantCitations";
+import { MessageId, type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2TurnItem,
-  type ServerSettings,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { type ServerSettings } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

@@ -25,7 +25,50 @@
 
 T3 Code runs the coding agents on your machine and gives them one fast interface. Start a thread at your desk, then approve the next step from your phone.
 
-It works with Claude Code, Codex, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent. If an agent is set up on your computer, T3 Code can control it.
+It works with Claude Code, Codex, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, GitHub Copilot, and any [ACP](./docs/user/providers-acp.md) agent. If an agent is set up on your computer, T3 Code can control it.
+
+## Fork customizations
+
+The [desktop branch](https://github.com/nash-pillai/t3code/tree/desktop) ships a custom Linux desktop build based on T3 Code v0.1.18.
+
+### Threads, composer, and shortcuts
+
+- **Active-thread actions.** Snooze, rename, archive, and delete from the command palette or assign a keybinding to each. The snooze shortcut opens the same preset menu as the palette, including the custom-time option.
+- **Thread-only switcher.** Search threads in a dedicated palette with recent threads shown first. Type `@` to complete a project or model filter from the keyboard. The default is `Ctrl+Alt+K` on Linux and Windows and `Cmd+Option+K` on macOS.
+- **Command palette ranking.** Frequently used actions appear higher in the palette.
+- **Bulk archive.** Shift-click to select a range of threads, then archive the selection.
+- **Settings shortcuts.** Bind any Settings page directly. Opening Keybindings this way focuses its filter.
+- **Attach files and cycle speed.** Open the composer file picker or cycle through the service tiers supported by the selected model with bindable commands.
+- **Prompt stashes.** Save a draft in the current thread or the global stash. Global entries created in a saved thread link back to it.
+
+### Imports and scheduling
+
+- **Selective Codex thread import.** Choose conversations to import, retain their available message history, and preserve the original last-message times.
+- **Codex Desktop schedule import.** Preview daily, weekly, and simple interval tasks from `automation.toml` files. Review each task's prompt, schedule, and destination thread before saving.
+- **Missed runs.** Recurring fixed-time tasks can opt in to one catch-up run after downtime. A pending one-time task runs when the scheduler comes back online.
+- **Schedule a prompt once.** Right-click Send, Steer, or Queue, or assign the **Composer: Schedule for Later** shortcut. Pick a time with the calendar or type a phrase such as `tmr 3pm`, `in 45 hours`, or `Friday at 11`. The time preview follows the app's clock format preference.
+
+### Codex, chat, and usage
+
+- **Shared-history account switching.** Switch between compatible Codex accounts in the same native conversation. The destination waits for the outgoing app-server to release the writer lock. A retry can recover the original owner after a failed release.
+- **Credit balances.** Show **Credits** in Usage → Limits and retain the latest reported balance when the same Codex account is pooled across machines.
+- **Usage by thread.** In the Cost and Tokens breakdowns, sort linked threads by usage and expand each for its per-model totals. See input, cached input, output, estimated API-equivalent cost, and unattributed usage under the active time, environment, and provider filters.
+- **Codex memory sources.** Render Codex memory citations as readable source details on desktop, web, and mobile.
+- **Codex response annotations.** Render clickable quote chips with the selected text, user comment, and source navigation. This includes imported conversations when the original local transcript can resolve the annotation.
+- **File-link labels.** Keep the author’s Markdown link label when it points to a local file, including code-formatted text inside an explicit link.
+- **Expandable context handoffs.** Open a timeline row to read or copy the delivered payload, roles, and included and omitted counts. Older records identify reconstructed payloads and show delivery status when the exact payload is unavailable.
+
+### Desktop browser and Linux packaging
+
+- **Browser extensions.** Install compatible extensions such as Dark Reader from the Chrome Web Store or import them from a local Chromium profile. Manage them in Settings and open their toolbar popups. Extension data is scoped to each non-incognito profile.
+- **1Password and content blocking.** Native messaging supports the 1Password desktop integration when the browser executable is trusted. Classic uBlock Origin can block requests in direct desktop previews.
+- **XDG paths.** Use the standard Linux config, data, state, and cache locations. The desktop profile uses the XDG data directory and backend recovery uses the XDG state directory. The server supports existing `~/.t3` homes and explicit `T3CODE_HOME` overrides.
+- **Custom AppImage packaging.** The Linux build has a NixOS-compatible launcher, retains its existing desktop profile identity, and includes the public T3 Connect configuration needed for relay sign-in and guest links.
+
+### Mobile
+
+- **Codex provider settings.** Edit the selected host's Codex home, shadow home, and launch arguments from mobile settings.
+- **Search beside New Thread.** The separate custom Android build puts Search beside the compose button at the bottom of the Threads page and receives signed updates through a private F-Droid repository.
 
 ## What you get
 

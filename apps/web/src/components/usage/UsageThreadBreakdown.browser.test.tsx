@@ -2,13 +2,8 @@ import {
   selectEnvironmentUsage,
   type EnvironmentUsageStatus,
 } from "@t3tools/client-runtime/state/usage-selection";
-import {
-  EnvironmentId,
-  ThreadId,
-  UsageDay,
-  USAGE_CONTRACT_VERSION,
-  type UsageBucket,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { UsageDay, USAGE_CONTRACT_VERSION, type UsageBucket } from "@t3tools/contracts/usage";
 import type { UsageThreadTotals } from "@t3tools/shared/usageMerge";
 import { expect, it } from "vite-plus/test";
 import { act, render } from "../../../test/render";

@@ -1,20 +1,21 @@
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { assert, describe, it } from "@effect/vitest";
 import {
-  type ChatAttachment,
   ContextHandoffId,
   ContextTransferId,
   MessageId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   RunId,
   ThreadId,
   TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import {
   OrchestrationV2ContextHandoff,
   type OrchestrationV2HistoricalMessage,
   type OrchestrationV2ProviderThread,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -183,6 +184,98 @@ describe("handoff budget", () => {
       }),
     );
     assert.equal(historyResponseItems([command!], "Activity")[1]?.type, "message");
+  });
+
+  it("keeps dynamic tool calls such as Read and MCP calls in the handoff history", () => {
+    const read = historicalMessage({
+      id: TurnItemId.make("item:read"),
+      threadId,
+      runId: RunId.make("run:source"),
+      nodeId: null,
+      providerThreadId: providerThread.id,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 2,
+      status: "completed",
+      title: "Read",
+      startedAt: now,
+      completedAt: now,
+      updatedAt: now,
+      type: "dynamic_tool",
+      toolName: "Read",
+      input: { file_path: "src/a.ts" },
+      output: "export const a = 1;",
+    });
+    assert.isNotNull(read);
+    assert.equal(read?.itemId, "item:read");
+    assert.include(read!.text, "Read");
+
+    const selected = selectHistory({
+      messages: [messages[0]!, read!, messages[1]!],
+      coverage: "thread:handoff runs 1-2",
+      budget: 300,
+    });
+    assert.equal(
+      selected.messages.length + selected.omittedItems,
+      3,
+      "a dynamic tool call is either replayed or listed as omitted",
+    );
+  });
+
+  it("keeps Claude WebFetch calls, stored as web searches, in the handoff history", () => {
+    const fetch = historicalMessage({
+      id: TurnItemId.make("item:fetch"),
+      threadId,
+      runId: RunId.make("run:source"),
+      nodeId: null,
+      providerThreadId: providerThread.id,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 2,
+      status: "completed",
+      title: "WebFetch",
+      startedAt: now,
+      completedAt: now,
+      updatedAt: now,
+      type: "web_search",
+      results: [{ url: "https://example.com/docs", snippet: "page body ".repeat(800) }],
+    });
+    assert.equal(fetch?.itemId, "item:fetch");
+    assert.equal(fetch?.text, "Web search: https://example.com/docs (results not included)");
+
+    const selected = selectHistory({
+      messages: [messages[0]!, fetch!, messages[1]!],
+      coverage: "thread:handoff runs 1-2",
+      budget: 300,
+    });
+    assert.include(
+      [...selected.messages.map((entry) => entry.itemId), ...selected.omittedItemIds],
+      TurnItemId.make("item:fetch"),
+    );
+  });
+
+  it("keeps the newest command result ahead of a later tool call reference", () => {
+    const at = (id: string, kind: OrchestrationV2HistoricalMessage["kind"], text: string) => ({
+      ...message(id, "assistant", text),
+      kind,
+    });
+    const selected = selectHistory({
+      messages: [
+        message("item:u1", "user", "Run the tests."),
+        message("item:a0", "assistant", "a".repeat(3_200)),
+        at("item:c1", "command_execution", `Command: vp test\nExit code: 0\n${"ok\n".repeat(330)}`),
+        at("item:d1", "dynamic_tool", "Tool call: Read (arguments and result not included)"),
+        message("item:a1", "assistant", "Tests pass."),
+      ],
+      coverage: "thread:handoff runs 1-2",
+      budget: 5_000,
+    });
+    assert.include(
+      selected.messages.map((entry) => entry.itemId),
+      TurnItemId.make("item:c1"),
+    );
   });
 
   it("omits oversized multilingual items whole, preserves original constraints and recent work", () => {
@@ -533,65 +626,74 @@ describe("handoff budget", () => {
 });
 
 describe("handoff delivery", () => {
-  it.effect.each([{ native: true, label: "injected" }])(
-    "records omitted recovery coverage separately from $label text",
-    ({ native }) =>
-      Effect.gen(function* () {
-        const omittedBeforeDelivery = TurnItemId.make("item:omitted-during-preparation");
-        const oversized = message("item:oversized", "user", "x".repeat(20_000));
-        let nativeItems: ReturnType<typeof historyResponseItems> = [];
-        let durable: OrchestrationV2ContextHandoff = {
-          ...handoff,
-          history: {
-            ...handoff.history!,
-            messages: [...messages, oversized],
-            omittedItems: 1,
-            omittedItemIds: [omittedBeforeDelivery],
-          },
-        };
-        const result = yield* deliverContextHandoffs({
-          handoffs: [durable],
-          providerThread,
-          budget: 16_000,
-          alreadyDeliveredItemIds: new Set(),
-          inject: (value) => {
-            nativeItems = historyResponseItems(value.messages, value.context);
-            assert.include(value.context, "omitted 2 items");
-            assert.notInclude(
-              value.messages.map((item) => item.itemId),
-              oversized.itemId,
-            );
-            return Effect.succeed(native);
-          },
-          persist: (value) =>
-            Effect.sync(() => {
-              durable = value;
-            }),
-        });
-        assert.equal(durable.delivery?.status, native ? "injected" : "pending");
-        yield* result.delivered(result.context, "New user prompt");
-        assert.equal(durable.delivery?.status, native ? "injected" : "inline");
-        assert.deepEqual(
-          durable.delivery?.itemIds,
-          messages.map((item) => item.itemId),
-        );
-        assert.deepEqual(durable.delivery?.omittedItemIds, [
-          omittedBeforeDelivery,
-          oversized.itemId,
-        ]);
-        const visible = describeHandoffDelivery(decodeHandoff(durable), false);
-        assert.deepEqual(visible, {
-          status: "injected",
-          fidelity: "recorded",
-          payload: {
-            mode: "injected",
-            includedItems: 2,
-            omittedItems: 2,
-            items: nativeItems.map(({ role, content }) => ({ role, text: content[0]!.text })),
-          },
-        });
-        assert.isUndefined(projectContextHandoffForWire(durable).delivery?.payload);
-        const { payload: _payload, ...olderDelivery } = durable.delivery!;
+  it.effect.each([
+    { native: true, label: "injected" },
+    { native: false, label: "inline" },
+  ])("records omitted recovery coverage separately from $label text", ({ native }) =>
+    Effect.gen(function* () {
+      const omittedBeforeDelivery = TurnItemId.make("item:omitted-during-preparation");
+      const oversized = message("item:oversized", "user", "x".repeat(20_000));
+      let nativeItems: ReturnType<typeof historyResponseItems> = [];
+      let durable: OrchestrationV2ContextHandoff = {
+        ...handoff,
+        history: {
+          ...handoff.history!,
+          messages: [...messages, oversized],
+          omittedItems: 1,
+          omittedItemIds: [omittedBeforeDelivery],
+        },
+      };
+      const result = yield* deliverContextHandoffs({
+        handoffs: [durable],
+        providerThread,
+        budget: 16_000,
+        alreadyDeliveredItemIds: new Set(),
+        inject: (value) => {
+          nativeItems = historyResponseItems(value.messages, value.context);
+          assert.include(value.context, "omitted 2 items");
+          assert.notInclude(
+            value.messages.map((item) => item.itemId),
+            oversized.itemId,
+          );
+          return Effect.succeed(native);
+        },
+        persist: (value) =>
+          Effect.sync(() => {
+            durable = value;
+          }),
+      });
+      assert.equal(durable.delivery?.status, native ? "injected" : "pending");
+      yield* result.delivered(result.context, "New user prompt");
+      assert.equal(durable.delivery?.status, native ? "injected" : "inline");
+      assert.deepEqual(
+        durable.delivery?.itemIds,
+        messages.map((item) => item.itemId),
+      );
+      assert.deepEqual(durable.history?.omittedItemIds, [omittedBeforeDelivery]);
+      assert.deepEqual(durable.delivery?.omittedItemIds, [oversized.itemId]);
+      assert.deepEqual(decodeHandoff(durable).delivery, durable.delivery);
+      const visible = describeHandoffDelivery(decodeHandoff(durable), false);
+      assert.deepEqual(visible, {
+        status: native ? "injected" : "inline",
+        fidelity: "recorded",
+        payload: native
+          ? {
+              mode: "injected",
+              includedItems: 2,
+              omittedItems: 2,
+              items: nativeItems.map(({ role, content }) => ({ role, text: content[0]!.text })),
+            }
+          : {
+              mode: "inline",
+              includedItems: 2,
+              omittedItems: 2,
+              context: result.context,
+              userPrompt: "New user prompt",
+            },
+      });
+      assert.isUndefined(projectContextHandoffForWire(durable).delivery?.payload);
+      const { payload: _payload, ...olderDelivery } = durable.delivery!;
+      if (native)
         assert.deepEqual(
           describeHandoffDelivery({ ...durable, delivery: olderDelivery }, false).payload,
           {
@@ -609,7 +711,38 @@ describe("handoff delivery", () => {
             ],
           },
         );
-      }),
+    }),
+  );
+
+  it.effect("stores each omitted item ID once in handoff recovery metadata", () =>
+    Effect.gen(function* () {
+      const omitted = TurnItemId.make("item:omitted-during-preparation");
+      const stored: Array<OrchestrationV2ContextHandoff> = [];
+      const result = yield* deliverContextHandoffs({
+        handoffs: [
+          {
+            ...handoff,
+            history: { ...handoff.history!, omittedItems: 1, omittedItemIds: [omitted] },
+          },
+        ],
+        providerThread,
+        budget: 16_000,
+        alreadyDeliveredItemIds: new Set(),
+        persist: (value) =>
+          Effect.sync(() => {
+            stored.push(value);
+          }),
+      });
+      yield* result.offered;
+      yield* result.delivered(result.context, "New user prompt");
+      assert.isNotEmpty(stored);
+      for (const record of stored) {
+        assert.deepEqual(
+          [...(record.history?.omittedItemIds ?? []), ...(record.delivery?.omittedItemIds ?? [])],
+          [omitted],
+        );
+      }
+    }),
   );
 
   const deliveredIds = (history: ReadonlyArray<OrchestrationV2HistoricalMessage>) =>

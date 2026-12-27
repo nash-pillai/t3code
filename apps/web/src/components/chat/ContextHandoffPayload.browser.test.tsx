@@ -1,8 +1,6 @@
-import {
-  EnvironmentId,
-  ProviderInstanceId,
-  type OrchestrationV2HandoffDetail,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type OrchestrationV2HandoffDetail } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { expect, it } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";

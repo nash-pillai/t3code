@@ -1,9 +1,6 @@
 import * as NodeStream from "@effect/platform-node/NodeStream";
-import {
-  CodexSettings,
-  type OrchestrationV2ProviderThread,
-  type ServerSettings,
-} from "@t3tools/contracts";
+import type { OrchestrationV2ProviderThread } from "@t3tools/contracts/orchestrationV2";
+import { CodexSettings, type ServerSettings } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";

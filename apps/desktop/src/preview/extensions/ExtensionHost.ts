@@ -5,7 +5,7 @@ import type {
   PreviewExtensionAction,
   PreviewExtensionAnchor,
   PreviewExtensionSource,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/previewExtensions";
 import {
   BrowserWindow,
   Notification,

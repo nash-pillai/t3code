@@ -1,8 +1,8 @@
 import type {
   OrchestrationV2HandoffPayload,
   OrchestrationV2ProviderThread,
-  ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";

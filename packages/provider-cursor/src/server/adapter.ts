@@ -3025,6 +3025,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               operation: openInput.operation,
               ...(openInput.agentId === undefined ? {} : { agentId: openInput.agentId }),
               storeCwd,
+              shell: adapterOptions.environment.SHELL,
               options,
               threadId: openInput.threadId,
               providerSessionId: input.providerSessionId,

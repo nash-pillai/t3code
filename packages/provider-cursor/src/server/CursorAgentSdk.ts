@@ -122,6 +122,8 @@ export interface CursorAgentSdkOpenInput {
   readonly operation: "create" | "resume";
   readonly agentId?: string;
   readonly storeCwd?: string;
+  /** Shell executable for the worker that hosts this session. */
+  readonly shell?: string | undefined;
   // Credential callbacks cannot cross the worker boundary.
   readonly options: Omit<AgentOptions, "apiKey"> & { readonly apiKey?: string };
   readonly threadId: ThreadId;
@@ -215,6 +217,7 @@ export interface CursorAgentSdkSession {
 }
 
 export interface CursorAgentSdkTextGenerateInput {
+  readonly shell?: string | undefined;
   readonly prompt: string;
   readonly apiKey: string;
   readonly model: NonNullable<AgentOptions["model"]>;

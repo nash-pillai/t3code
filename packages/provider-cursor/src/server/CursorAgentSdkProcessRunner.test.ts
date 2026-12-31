@@ -33,6 +33,18 @@ rl.on("line", (line) => {
   if (!line.trim()) return;
   const req = JSON.parse(line);
   if (req.type === "open") {
+    if (mode === "report-shell") {
+      const agentId = JSON.stringify({
+        shell: process.env.SHELL,
+        credentialInEnvironment: Object.values(process.env).includes(req.options.apiKey),
+      });
+      send({ type: "response", id: req.id, ok: true, result: { agentId } });
+      return;
+    }
+    if (mode === "report-path") {
+      send({ type: "response", id: req.id, ok: true, result: { agentId: process.env.PATH } });
+      return;
+    }
     if (mode === "config-error") {
       send({
         type: "response",
@@ -373,6 +385,87 @@ describe("CursorAgentSdkProcessRunner", () => {
           assert.include(protocolEvents, "agent.close");
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("isolates workers by effective shell and releases each idle worker", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const scriptPath = yield* writeFakeWorker;
+        const executable = yield* HostProcess.ExecutablePath;
+        const registered: number[] = [];
+        const stopped: number[] = [];
+        const runner = yield* CursorAgentSdkProcessRunner.makeCursorAgentSdkProcessRunner({
+          resolveLaunch: Effect.succeed({
+            command: executable,
+            args: [scriptPath],
+            env: { FAKE_WORKER_MODE: "report-shell", SHELL: "/host/zsh" },
+            registerProcess: (pid) => {
+              registered.push(pid);
+              return () => stopped.push(pid);
+            },
+          }),
+          protocolLoggerFor: () => undefined,
+        });
+        const open = (name: string, shell?: string) =>
+          runner.open({
+            ...openInput,
+            shell,
+            providerSessionId: ProviderSessionId.make(name),
+            options: { ...openInput.options, apiKey: `fixture-key-${name}` },
+          });
+        const defaults = yield* open("default");
+        const bash = yield* open("bash", "/provider/bash");
+        const otherBash = yield* open("other-bash", "/provider/bash");
+        const explicitDefault = yield* open("explicit-default", "/host/zsh");
+        assert.lengthOf(registered, 2);
+        const [zshPid, bashPid] = registered;
+        const shellReport = (shell: string) =>
+          JSON.stringify({ shell, credentialInEnvironment: false });
+        assert.equal(defaults.agentId, shellReport("/host/zsh"));
+        assert.equal(explicitDefault.agentId, defaults.agentId);
+        assert.equal(bash.agentId, shellReport("/provider/bash"));
+        assert.equal(otherBash.agentId, bash.agentId);
+
+        yield* bash.close;
+        assert.isTrue(otherBash.isAlive?.());
+        assert.deepEqual(stopped, []);
+        yield* otherBash.close;
+        assert.deepEqual(stopped, [bashPid]);
+        assert.isTrue(defaults.isAlive?.());
+        yield* defaults.close;
+        assert.isTrue(explicitDefault.isAlive?.());
+        yield* explicitDefault.close;
+        assert.deepEqual(stopped, [bashPid, zshPid]);
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("makes the configured Git Bash discoverable on a Windows worker's PATH", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const scriptPath = yield* writeFakeWorker;
+        const executable = yield* HostProcess.ExecutablePath;
+        const inheritedPath = "C:\\Windows\\System32";
+        const bashDir = "C:\\Program Files\\Git\\bin";
+        const runner = yield* CursorAgentSdkProcessRunner.makeCursorAgentSdkProcessRunner({
+          resolveLaunch: Effect.succeed({
+            command: executable,
+            args: [scriptPath],
+            env: { FAKE_WORKER_MODE: "report-path" },
+          }),
+          protocolLoggerFor: () => undefined,
+        });
+        const gitBash = yield* runner.open({ ...openInput, shell: bashDir + "\\bash.exe" });
+        const powerShell = yield* runner.open({ ...openInput, shell: "C:\\PowerShell\\pwsh.exe" });
+        assert.equal(gitBash.agentId, bashDir + ";" + inheritedPath);
+        assert.equal(powerShell.agentId, inheritedPath);
+        yield* gitBash.close;
+        yield* powerShell.close;
+      }).pipe(
+        Effect.provideService(HostProcess.Platform, "win32"),
+        Effect.provideService(HostProcess.Environment, { PATH: "C:\\Windows\\System32" }),
+      ),
+    ).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.live("fails run.wait with exit code and stderr when the worker crashes mid-run", () =>

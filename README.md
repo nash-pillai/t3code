@@ -48,9 +48,10 @@ The [desktop branch](https://github.com/nash-pillai/t3code/tree/desktop) ships a
 - **Missed runs.** Recurring fixed-time tasks can opt in to one catch-up run after downtime. A pending one-time task runs when the scheduler comes back online.
 - **Schedule a prompt once.** Right-click Send, Steer, or Queue, or assign the **Composer: Schedule for Later** shortcut. Pick a time with the calendar or type a phrase such as `tmr 3pm`, `in 45 hours`, or `Friday at 11`. The time preview follows the app's clock format preference.
 
-### Codex, chat, and usage
+### Providers, chat, and usage
 
 - **Shared-history account switching.** Switch between compatible Codex accounts in the same native conversation. The destination waits for the outgoing app-server to release the writer lock. A retry can recover the original owner after a failed release.
+- **Cursor command shell.** Set `SHELL` per Cursor account to choose the shell used for agent commands. Accounts with the same shell share an SDK worker.
 - **Credit balances.** Show **Credits** in Usage → Limits and retain the latest reported balance when the same Codex account is pooled across machines.
 - **Usage by thread.** In the Cost and Tokens breakdowns, sort linked threads by usage and expand each for its per-model totals. See input, cached input, output, estimated API-equivalent cost, and unattributed usage under the active time, environment, and provider filters.
 - **Codex memory sources.** Render Codex memory citations as readable source details on desktop, web, and mobile.

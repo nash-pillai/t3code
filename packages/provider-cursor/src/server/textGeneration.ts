@@ -238,6 +238,7 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
       let executePrompt: Effect.Effect<RunResult, TextGenerationError>;
       if (runInWorker !== undefined) {
         executePrompt = runInWorker({
+          shell: resolvedEnvironment.SHELL,
           prompt,
           apiKey,
           model: resolvedModel,

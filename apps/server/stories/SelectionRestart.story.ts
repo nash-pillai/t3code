@@ -81,13 +81,27 @@ describe("Spec: Selection Restart & Account Switches", () => {
     );
   });
 
-  const accountSwitchModes = ["active", "pooled", "active-pooled", "separate-home"] as const;
+  const accountSwitchModes = [
+    "active",
+    "pooled",
+    "active-pooled",
+    "separate-home",
+    "cursor-shared",
+    "cursor-active",
+    "cursor-separate",
+    "cursor-unavailable",
+  ] as const;
 
   it.effect.each(accountSwitchModes)(
     "preserves native history only for compatible account switches (%s)",
     (mode) => {
-      const active = mode === "active" || mode === "active-pooled";
-      const separateHome = mode === "separate-home";
+      const active = mode === "active" || mode === "active-pooled" || mode === "cursor-active";
+      const cursor = mode.startsWith("cursor-");
+      const driver = cursor ? "cursor" : "codex";
+      const firstAccountId = ProviderInstanceId.make("primary");
+      const secondAccountId = ProviderInstanceId.make("shadow");
+      const isolated = mode === "separate-home" || mode === "cursor-separate";
+      const unavailable = mode === "cursor-unavailable";
       const pooled = mode === "pooled" || mode === "active-pooled";
       const capabilities = pooled
         ? {}
@@ -97,30 +111,32 @@ describe("Spec: Selection Restart & Account Switches", () => {
               supportsModelSwitchInSession: false,
             },
           };
-      const primarySelection = { instanceId: primaryId, model: "gpt-5.4" };
-      const shadowSelection = { instanceId: shadowId, model: "gpt-5.4" };
+      const primarySelection = { instanceId: firstAccountId, model: "gpt-5.4" };
+      const shadowSelection = { instanceId: secondAccountId, model: "gpt-5.4" };
+      const sharedKey = cursor ? "cursor:group:shared" : "codex:home:/shared";
       const story = Story.make({
         name: `account-switch-${mode}`,
         defaultModel: primarySelection,
         providers: {
-          codex_primary: {
-            driver: "codex",
+          primary: {
+            driver,
             capabilities,
             scriptResumeThread: true,
-            continuationKey: separateHome ? "codex:home:/primary" : "codex:home:/shared",
+            continuationKey: isolated ? `${driver}:instance:primary` : sharedKey,
           },
-          codex_shadow: {
-            driver: "codex",
+          shadow: {
+            driver,
             capabilities,
             scriptResumeThread: true,
-            continuationKey: separateHome ? "codex:home:/shadow" : "codex:home:/shared",
+            continuationKey: isolated ? `${driver}:instance:shadow` : sharedKey,
           },
         },
       });
-      const { codex_primary: primary, codex_shadow: shadow } = story.providers;
+      const { primary, shadow } = story.providers;
       const t1 = Thread.ref(`switch-${mode}`);
       let originalProviderThreadId = "";
       let originalSessionId = "";
+      let originalNativeId: string | undefined;
 
       return story(
         Story.when(Thread.create(t1)),
@@ -132,13 +148,22 @@ describe("Spec: Selection Restart & Account Switches", () => {
           assert.isDefined(current);
           originalProviderThreadId = current.id;
           originalSessionId = current.providerSessionId ?? "";
+          originalNativeId = current.nativeThreadRef?.nativeId ?? undefined;
+          assert.isDefined(originalNativeId);
         }),
 
-        Story.when(
-          active
-            ? Thread.steer(t1, "second", { modelSelection: shadowSelection })
-            : Thread.send(t1, "second", { modelSelection: shadowSelection }),
-        ),
+        ...(cursor && !active
+          ? [
+              Story.when(Thread.setModel(t1, shadowSelection)),
+              Story.when(Thread.send(t1, "second")),
+            ]
+          : [
+              Story.when(
+                active
+                  ? Thread.steer(t1, "second", { modelSelection: shadowSelection })
+                  : Thread.send(t1, "second", { modelSelection: shadowSelection }),
+              ),
+            ]),
         ...(active ? [Story.turnInterrupts(t1, { provider: primary })] : []),
         ...(pooled
           ? [
@@ -147,9 +172,9 @@ describe("Spec: Selection Restart & Account Switches", () => {
             ]
           : []),
 
-        ...(separateHome
+        ...(isolated
           ? [
-              // Incompatible account home creates a fresh thread with handoff, never resumes.
+              // Incompatible accounts start a separate native thread with handoff.
               Story.turnStarts(t1, /first[\s\S]*second/, { provider: shadow }),
               Story.emit(Provider.turnCompleted(t1)),
               Story.projection(t1, (p) => {
@@ -168,45 +193,75 @@ describe("Spec: Selection Restart & Account Switches", () => {
                 );
               }),
             ]
-          : [
-              // Compatible account home resumes the native thread directly with no handoff,
-              // then round-trips back to the original instance just as cleanly.
-              Story.call(shadow.resumeThread, { threadId: t1 }),
-              Story.succeed(shadow.resumeThread),
-              Story.turnStarts(t1, "second", { provider: shadow }),
-              Story.emit(Provider.turnCompleted(t1)),
-              Story.projection(t1, (p) => {
-                const target = p.providerThreads.find(
-                  (pt) => pt.id === p.thread.activeProviderThreadId,
-                );
-                assert.isDefined(target);
-                assert.equal(target.id, originalProviderThreadId);
-                assert.equal(target.providerInstanceId, shadowId);
-                assert.notEqual(target.providerSessionId, originalSessionId);
-                assert.isEmpty(p.contextHandoffs);
-                assert.isEmpty(p.contextTransfers);
-              }),
+          : unavailable
+            ? [
+                Story.call(shadow.resumeThread, { threadId: t1 }),
+                Story.fail(
+                  shadow.resumeThread,
+                  new ProviderAdapterProtocolError({
+                    driver: ProviderDriverKind.make("cursor"),
+                    detail: "Local Cursor agent is unavailable",
+                  }),
+                ),
+                Story.turnStarts(t1, /first[\s\S]*second/, { provider: shadow }),
+                Story.emit(Provider.turnCompleted(t1)),
+                Story.runs(t1, ["completed", "completed"]),
+                Story.projection(t1, (p) => {
+                  const target = p.providerThreads.find(
+                    (pt) => pt.id === p.thread.activeProviderThreadId,
+                  );
+                  assert.equal(target?.providerInstanceId, secondAccountId);
+                  assert.notEqual(target?.nativeThreadRef?.nativeId, originalNativeId);
+                  assert.lengthOf(p.contextHandoffs, 1);
+                  assert.isTrue(
+                    p.turnItems.some(
+                      (item) => item.type === "handoff" && item.title === "Recovered context",
+                    ),
+                  );
+                  assert.lengthOf(p.providerTurns, 2);
+                }),
+              ]
+            : [
+                // Compatible accounts resume the native thread directly with no handoff,
+                // then round-trips back to the original instance just as cleanly.
+                Story.call(shadow.resumeThread, { threadId: t1 }),
+                Story.succeed(shadow.resumeThread),
+                Story.turnStarts(t1, "second", { provider: shadow }),
+                Story.emit(Provider.turnCompleted(t1)),
+                Story.projection(t1, (p) => {
+                  const target = p.providerThreads.find(
+                    (pt) => pt.id === p.thread.activeProviderThreadId,
+                  );
+                  assert.isDefined(target);
+                  assert.equal(target.id, originalProviderThreadId);
+                  assert.equal(target.providerInstanceId, secondAccountId);
+                  assert.equal(target.nativeThreadRef?.nativeId, originalNativeId);
+                  assert.notEqual(target.providerSessionId, originalSessionId);
+                  assert.isEmpty(p.contextHandoffs);
+                  assert.isEmpty(p.contextTransfers);
+                }),
 
-              Story.when(Thread.send(t1, "third", { modelSelection: primarySelection })),
-              ...(pooled
-                ? [
-                    Story.call(shadow.unloadThread, { threadId: t1, awaitClosed: true }),
-                    Story.succeed(shadow.unloadThread),
-                  ]
-                : []),
-              Story.call(primary.resumeThread, { threadId: t1 }),
-              Story.succeed(primary.resumeThread),
-              Story.turnStarts(t1, "third", { provider: primary }),
-              Story.emit(Provider.turnCompleted(t1)),
-              Story.projection(t1, (p) => {
-                const returned = p.providerThreads.find(
-                  (pt) => pt.id === p.thread.activeProviderThreadId,
-                );
-                assert.equal(returned?.id, originalProviderThreadId);
-                assert.equal(returned?.providerInstanceId, primaryId);
-                assert.isEmpty(p.contextHandoffs);
-              }),
-            ]),
+                Story.when(Thread.send(t1, "third", { modelSelection: primarySelection })),
+                ...(pooled
+                  ? [
+                      Story.call(shadow.unloadThread, { threadId: t1, awaitClosed: true }),
+                      Story.succeed(shadow.unloadThread),
+                    ]
+                  : []),
+                Story.call(primary.resumeThread, { threadId: t1 }),
+                Story.succeed(primary.resumeThread),
+                Story.turnStarts(t1, "third", { provider: primary }),
+                Story.emit(Provider.turnCompleted(t1)),
+                Story.projection(t1, (p) => {
+                  const returned = p.providerThreads.find(
+                    (pt) => pt.id === p.thread.activeProviderThreadId,
+                  );
+                  assert.equal(returned?.id, originalProviderThreadId);
+                  assert.equal(returned?.providerInstanceId, firstAccountId);
+                  assert.equal(returned?.nativeThreadRef?.nativeId, originalNativeId);
+                  assert.isEmpty(p.contextHandoffs);
+                }),
+              ]),
       );
     },
   );

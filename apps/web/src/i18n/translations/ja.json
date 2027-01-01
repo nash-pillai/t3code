@@ -9692,6 +9692,8 @@
   "04e7b762ed2c5c71": "Codex が設定、サインイン情報、セッションを保存する場所です。CODEX_HOME を設定します。",
   "742e4ad73b370b2e": "Claude が設定、サインイン情報、セッションを保存する場所です。CLAUDE_CONFIG_DIR を設定します。",
   "73cd3de8811baafb": "2 つ目のアカウント用の別のサインインです。",
+  "a4fe559fe0fb0213": "Native session group",
+  "26e7e007e5f66364": "Use the same group on accounts that may access each other's local Grok Build conversations. Leave blank to keep this account separate.",
   "a11d4aaba4b92904": "codex app-server に渡す追加の引数です。",
   "fd8cd77752d4afdb": "claude に渡す追加の引数です。",
   "132f8e552eb8d55f": "100,000〜1,000,000 トークン。",

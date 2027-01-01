@@ -10275,6 +10275,8 @@
   "04e7b762ed2c5c71": "Tu Codex przechowuje ustawienia, dane logowania i sesje. Ustawia CODEX_HOME.",
   "742e4ad73b370b2e": "Tu Claude przechowuje ustawienia, dane logowania i sesje. Ustawia CLAUDE_CONFIG_DIR.",
   "73cd3de8811baafb": "Osobne logowanie dla drugiego konta.",
+  "a4fe559fe0fb0213": "Native session group",
+  "26e7e007e5f66364": "Use the same group on accounts that may access each other's local Grok Build conversations. Leave blank to keep this account separate.",
   "a11d4aaba4b92904": "Dodatkowe argumenty dla codex app-server.",
   "fd8cd77752d4afdb": "Dodatkowe argumenty dla claude.",
   "132f8e552eb8d55f": "Od 100 000 do 1 000 000 tokenów.",

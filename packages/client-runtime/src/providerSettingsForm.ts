@@ -123,6 +123,13 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
     msg("Where Claude keeps its settings, sign-in and sessions. Sets CLAUDE_CONFIG_DIR."),
   ],
   ["Separate sign-in for a second account.", msg("Separate sign-in for a second account.")],
+  ["Native session group", msg("Native session group")],
+  [
+    "Use the same group on accounts that may access each other's local Grok Build conversations. Leave blank to keep this account separate.",
+    msg(
+      "Use the same group on accounts that may access each other's local Grok Build conversations. Leave blank to keep this account separate.",
+    ),
+  ],
   ["Extra arguments for codex app-server.", msg("Extra arguments for codex app-server.")],
   ["Extra arguments for claude.", msg("Extra arguments for claude.")],
   ["From 100,000 to 1,000,000 tokens.", msg("From 100,000 to 1,000,000 tokens.")],

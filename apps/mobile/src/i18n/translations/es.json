@@ -7947,6 +7947,8 @@
   "04e7b762ed2c5c71": "Donde Codex guarda sus ajustes, el inicio de sesión y las sesiones. Define CODEX_HOME.",
   "742e4ad73b370b2e": "Donde Claude guarda sus ajustes, el inicio de sesión y las sesiones. Define CLAUDE_CONFIG_DIR.",
   "73cd3de8811baafb": "Inicio de sesión aparte para una segunda cuenta.",
+  "a4fe559fe0fb0213": "Native session group",
+  "26e7e007e5f66364": "Use the same group on accounts that may access each other's local Grok Build conversations. Leave blank to keep this account separate.",
   "a11d4aaba4b92904": "Argumentos adicionales para codex app-server.",
   "fd8cd77752d4afdb": "Argumentos adicionales para claude.",
   "132f8e552eb8d55f": "De 100 000 a 1 000 000 tokens.",

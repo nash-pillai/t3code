@@ -17,13 +17,21 @@ export const CursorSettings = makeProviderSettingsSchema(
     apiEndpoint: Schema.optionalKey(TrimmedString).pipe(
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
+    nativeSessionGroup: Schema.optionalKey(TrimmedString).pipe(
+      Schema.annotateKey({
+        title: "Native session group",
+        description:
+          "Use the same group on accounts that may access each other's local Grok Build conversations. Leave blank to keep this account separate.",
+        providerSettingsForm: { clearWhenEmpty: "omit" },
+      }),
+    ),
     customModels: Schema.Array(CustomModelSetting).pipe(
       Schema.withDecodingDefault(Effect.succeed([])),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
   },
   {
-    order: [],
+    order: ["nativeSessionGroup"],
   },
 );
 export type CursorSettings = typeof CursorSettings.Type;

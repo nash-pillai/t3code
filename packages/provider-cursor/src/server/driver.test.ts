@@ -32,14 +32,17 @@ import {
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import { CursorDriver } from "./driver.ts";
+import { CursorSettings } from "../settings.ts";
 import * as CursorAgentSdk from "./CursorAgentSdk.ts";
 import * as CursorSdk from "./CursorSdk.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as Schema from "effect/Schema";
 import { loadCursorSdk } from "./sdk.ts";
 
 const { Cursor } = loadCursorSdk();
+const decodeCursorSettings = Schema.decodeSync(CursorSettings);
 
 const layerTest = TestProviderHost.layer({ runBackgroundWork: false }).pipe(
   Layer.provideMerge(NodeServices.layer),
@@ -67,6 +70,90 @@ const layerTest = TestProviderHost.layer({ runBackgroundWork: false }).pipe(
 );
 
 it.layer(layerTest)("CursorDriver", (it) => {
+  it.effect(
+    "groups only accounts that opt in and resumes using the selected account and original store",
+    () =>
+      Effect.gen(function* () {
+        const openCalls: CursorAgentSdk.CursorAgentSdkOpenInput[] = [];
+        const runner: CursorAgentSdk.CursorAgentSdkRunner["Service"] = {
+          assertComplete: Effect.void,
+          open: (input) =>
+            Effect.sync(() => {
+              openCalls.push(input);
+              return {
+                agentId: "shared-cursor-agent",
+                listMessages: Effect.succeed([]),
+                send: () => Effect.die("This test only loads threads"),
+                close: Effect.void,
+              };
+            }),
+        };
+        const account = (id: string, group?: string) =>
+          CursorDriver.create({
+            instanceId: ProviderInstanceId.make(id),
+            displayName: undefined,
+            enabled: false,
+            environment: [{ name: "CURSOR_API_KEY", value: `${id}-key`, sensitive: true }],
+            config: decodeCursorSettings(group === undefined ? {} : { nativeSessionGroup: group }),
+          }).pipe(Effect.provideService(CursorAgentSdk.CursorAgentSdkRunner, runner));
+        const source = yield* account("cursor-a", " shared ");
+        const target = yield* account("cursor-b", "shared");
+        const other = yield* account("cursor-c", "other");
+        const isolated = yield* account("cursor-d", " ");
+        const legacy = yield* account("cursor-e");
+        expect(source.continuationIdentity).toEqual(target.continuationIdentity);
+        expect(
+          new Set(
+            [source, other, isolated, legacy].map((i) => i.continuationIdentity.continuationKey),
+          ).size,
+        ).toBe(4);
+
+        const fs = yield* FileSystem.FileSystem;
+        const storeCwd = yield* fs.makeTempDirectoryScoped();
+        const movedCwd = yield* fs.makeTempDirectoryScoped();
+        const threadId = ThreadId.make("cursor-group-thread");
+        const openSession = (instance: typeof source, cwd: string) => {
+          const modelSelection = { instanceId: instance.instanceId, model: "auto" };
+          const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            cwd,
+          });
+          return instance.orchestrationAdapter
+            .openSession({
+              threadId,
+              providerSessionId: ProviderSessionId.make(`session:${instance.instanceId}`),
+              modelSelection,
+              runtimePolicy,
+            })
+            .pipe(Effect.map((runtime) => ({ runtime, modelSelection, runtimePolicy })));
+        };
+        const original = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { runtime, modelSelection, runtimePolicy } = yield* openSession(source, storeCwd);
+            return yield* runtime.ensureThread({ threadId, modelSelection, runtimePolicy });
+          }),
+        );
+        const { runtime } = yield* openSession(target, movedCwd);
+        const resumed = yield* runtime.resumeThread({ providerThread: original });
+        expect(resumed.nativeThreadRef).toEqual(original.nativeThreadRef);
+        expect(resumed.nativeMetadata?.cursorStoreCwd).toBe(storeCwd);
+        expect(openCalls).toMatchObject([
+          {
+            operation: "create",
+            storeCwd,
+            options: { local: { cwd: storeCwd }, apiKey: "cursor-a-key" },
+          },
+          {
+            operation: "resume",
+            agentId: "shared-cursor-agent",
+            storeCwd,
+            options: { local: { cwd: movedCwd }, apiKey: "cursor-b-key" },
+          },
+        ]);
+      }),
+  );
+
   it.effect(
     "persists browser credentials, uses them for chat, and closes the SDK session on logout",
     () =>

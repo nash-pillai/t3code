@@ -107,10 +107,12 @@ export const CursorDriver: ProviderDriver<
     const httpClient = yield* HttpClient.HttpClient;
     const sdkRunner = yield* CursorAgentSdk.CursorAgentSdkRunner;
     const processEnv = yield* mergeProviderInstanceEnvironment(environment);
-    const continuationIdentity = defaultProviderContinuationIdentity({
-      driverKind: DRIVER_KIND,
-      instanceId,
-    });
+    const continuationIdentity = config.nativeSessionGroup
+      ? {
+          driverKind: DRIVER_KIND,
+          continuationKey: `${DRIVER_KIND}:group:${config.nativeSessionGroup}`,
+        }
+      : defaultProviderContinuationIdentity({ driverKind: DRIVER_KIND, instanceId });
     const stampIdentity = withInstanceIdentity({
       instanceId,
       driverKind: DRIVER_KIND,

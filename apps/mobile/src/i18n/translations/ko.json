@@ -7227,6 +7227,8 @@
   "04e7b762ed2c5c71": "Codex가 설정, 로그인 정보, 세션을 저장하는 위치입니다. CODEX_HOME를 설정합니다.",
   "742e4ad73b370b2e": "Claude가 설정, 로그인 정보, 세션을 저장하는 위치입니다. CLAUDE_CONFIG_DIR를 설정합니다.",
   "73cd3de8811baafb": "두 번째 계정용 별도 로그인입니다.",
+  "a4fe559fe0fb0213": "Native session group",
+  "26e7e007e5f66364": "Use the same group on accounts that may access each other's local Grok Build conversations. Leave blank to keep this account separate.",
   "a11d4aaba4b92904": "codex app-server에 전달할 추가 인수입니다.",
   "fd8cd77752d4afdb": "claude에 전달할 추가 인수입니다.",
   "132f8e552eb8d55f": "100,000~1,000,000 토큰입니다.",

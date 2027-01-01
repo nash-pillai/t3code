@@ -52,6 +52,7 @@ The [desktop branch](https://github.com/nash-pillai/t3code/tree/desktop) ships a
 
 - **Shared-history account switching.** Switch between compatible Codex accounts in the same native conversation. The destination waits for the outgoing app-server to release the writer lock. A retry can recover the original owner after a failed release.
 - **Cursor command shell.** Set `SHELL` per Cursor account to choose the shell used for agent commands. Accounts with the same shell share an SDK worker.
+- **Cursor account switching.** Set the same **Native session group** on Grok Build accounts in **Settings → Providers** to continue the same native conversation when you switch accounts. The selected account handles new turns. A blank group keeps the account separate.
 - **Credit balances.** Show **Credits** in Usage → Limits and retain the latest reported balance when the same Codex account is pooled across machines.
 - **Usage by thread.** In the Cost and Tokens breakdowns, sort linked threads by usage and expand each for its per-model totals. See input, cached input, output, estimated API-equivalent cost, and unattributed usage under the active time, environment, and provider filters.
 - **Codex memory sources.** Render Codex memory citations as readable source details on desktop, web, and mobile.
